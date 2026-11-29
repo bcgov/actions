@@ -1,0 +1,5 @@
+# Default ZAP full-scan rule overrides for bcgov/actions/scan-url.
+# Callers can append or override rules in tests/.zap/rules.tsv.
+# 40025 (Proxy Disclosure): OpenShift perimeter HAProxy routers trigger Unknown proxy
+# detection on TRACE/OPTIONS/TRACK even after apps strip Server headers.
+40025	IGNORE	Proxy Disclosure (platform ingress proxy edge)
