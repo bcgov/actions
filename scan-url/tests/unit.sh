@@ -184,5 +184,21 @@ rm -f "$WORK"/*
 run_nuclei_sarif
 assert_eq "$([[ -f "$WORK/nuclei-results.sarif" ]] && echo present || echo missing)" "missing" "nuclei-sarif: no files means no SARIF"
 
+# zap-rules.sh: merges shipped default rules.tsv with optional tests/.zap/rules.tsv
+ZAP_RULES="${SCRIPT_DIR}/../zap-rules.sh"
+rm -rf "${WORK:?}"/* "${WORK:?}"/.zap-rules.tsv
+out_rules="$(cd "$WORK" && bash "$ZAP_RULES")"
+assert_eq "$out_rules" ".zap-rules.tsv" "zap-rules: prints workspace-relative rules path"
+assert_eq "$(grep -c $'^40025\tIGNORE\t' "$WORK/.zap-rules.tsv")" "1" "zap-rules: default ignores 40025 Proxy Disclosure"
+assert_eq "$(awk -F'\t' '!/^#/ && NF { if (NF < 3) bad++ } END { print bad+0 }' "$WORK/.zap-rules.tsv")" "0" "zap-rules: all non-comment lines have >=3 tab-separated fields"
+
+mkdir -p "$WORK/tests/.zap"
+printf '10055-6\tIGNORE\tInline style\n40025\tWARN\tRe-enable locally\n' > "$WORK/tests/.zap/rules.tsv"
+out_rules="$(cd "$WORK" && bash "$ZAP_RULES")"
+assert_eq "$out_rules" ".zap-rules.tsv" "zap-rules: still prints .zap-rules.tsv with caller overrides"
+assert_eq "$(grep -c $'^10055-6\tIGNORE\t' "$WORK/.zap-rules.tsv")" "1" "zap-rules: appends caller rules"
+assert_eq "$(awk -F'\t' '$1 == "40025" { v = $2 } END { print v }' "$WORK/.zap-rules.tsv")" "WARN" "zap-rules: caller rules appear after defaults so they win"
+assert_eq "$(grep -c 'zap-rules.sh' "$ACTION_YML")" "1" "action.yml builds zap_rules via zap-rules.sh"
+
 echo "Passed: $passed, Failed: $failed"
 [[ "$failed" -eq 0 ]]

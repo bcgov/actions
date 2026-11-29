@@ -109,9 +109,10 @@ runs:
         slug="$(sed -E 's#^https?://##; s#[^[:alnum:]]+#-#g; s#^-|-$##g' <<<"$URL")"
         echo "slug=${slug}" >> "$GITHUB_OUTPUT"
         # Stale reports from an earlier run would make a broken scan look clean
-        rm -f report_json.json zap-results.sarif nuclei-results.jsonl nuclei-results.sarif nuclei.log
-        if [[ -f tests/.zap/rules.tsv ]]; then
-          echo "zap_rules=tests/.zap/rules.tsv" >> "$GITHUB_OUTPUT"
+        rm -f report_json.json zap-results.sarif nuclei-results.jsonl nuclei-results.sarif nuclei.log .zap-rules.tsv
+        if [[ "$ZAP" == true ]]; then
+          zap_rules="$(bash "${GITHUB_ACTION_PATH}/zap-rules.sh")"
+          echo "zap_rules=${zap_rules}" >> "$GITHUB_OUTPUT"
         fi
 
     - name: ZAP Full Scan
@@ -125,6 +126,11 @@ runs:
         cmd_options: ${{ steps.preflight.outputs.zap_cmd_options }}
         artifact_name: zap_scan-${{ steps.preflight.outputs.slug }}
         allow_issue_writing: false
+
+    - name: Clean Up Temporary ZAP Rules
+      if: always() && steps.preflight.outputs.zap == 'true'
+      shell: bash
+      run: rm -f .zap-rules.tsv
 
     - name: Install Nuclei
       id: nuclei_install
