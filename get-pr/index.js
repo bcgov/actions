@@ -2,9 +2,8 @@ const fs = require('fs');
 const { getInput, getToken, isDebug, parseBool } = require('../shared/inputs.js');
 
 async function main() {
-  // The debug input and github_token keep bcgov/action-get-pr callers working unchanged
   const debug = parseBool(getInput('debug'), 'debug') || isDebug();
-  const token = getInput('github_token') || getToken();
+  const token = getToken();
   const eventName = process.env.TEST_EVENT_NAME || process.env.GITHUB_EVENT_NAME;
   const repository = process.env.TEST_REPOSITORY || process.env.GITHUB_REPOSITORY;
   const sha = process.env.TEST_SHA || process.env.GITHUB_SHA;

@@ -11,8 +11,6 @@ inputs:
   token:
     description: 'Authentication token (defaults to github.token; override with PAT if needed).'
     default: ${{ github.token }}
-  github_token:
-    description: 'Deprecated name for `token`, kept so bcgov/action-get-pr callers can switch without edits. When set, it is used instead of `token`.'
 
 outputs:
   pr:

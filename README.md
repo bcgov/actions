@@ -25,7 +25,7 @@ Checks git diff for file and path changes to conditionally trigger workflow jobs
 ```
 
 ### [get-pr](./get-pr/) (deprecated)
-Drop-in replacement for `bcgov/action-get-pr`: resolves the PR number for PRs, merge queues, pushes, and releases. Deprecated; removed in `v2.0.0`. Use `image-tracker` without `packages` instead ([ADR 0002](./docs/adr/0002-restore-get-pr-until-v2.md)).
+Resolves the PR number for PRs, merge queues, pushes, and releases. Deprecated; removed in `v2.0.0`. Use `image-tracker` without `packages` instead ([ADR 0002](./docs/adr/0002-restore-get-pr-until-v2.md)).
 
 ```yaml
 - name: Get PR Number
