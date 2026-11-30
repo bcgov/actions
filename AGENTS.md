@@ -17,7 +17,7 @@ Pipeline: build, then `image-tracker`, then deploy by digest (`outputs.digest` /
 `test-and-analyse/dist/` is git-ignored and never on `main`. Only `.github/workflows/release.yml` commits it, on a side commit. See [ADR 0001](docs/adr/0001-double-tag-release.md).
 
 - Trigger: `release: published` for `vX.Y.Z` on the `main` tip (humans publish from the Releases page and never push release tags). Do not run it on `pull_request` or `push`.
-- Tag the release commit `vX.Y.Z-src`. Fail when the tag is not `vX.Y.Z` or `vX.Y.Z-rc.N`, when `vX.Y.Z-src` already exists, or when `test-and-analyse/dist/index.js` is missing after `npm ci` and `npm run build`.
+- Tag the release commit `vX.Y.Z-src`. Fail when the tag is not `vX.Y.Z`, when `vX.Y.Z-src` already exists, or when `test-and-analyse/dist/index.js` is missing after `npm ci` and `npm run build`.
 - Force-add `dist/`, commit on top of the `-src` tag, move `vX.Y.Z` to that commit, and push only tags. Do not push `main` or any branch.
 - Regenerate notes with `generate-notes` (`tag_name` = `vX.Y.Z-src`, `previous_tag_name` = previous `v*-src`) and `gh release edit`. Never delete `-src` tags; they are permanent.
 - Consumers pin `vX.Y.Z` or its SHA. `@main` and `-src` tags have no `dist/`. `uses: $/…` in this repo loads the workflow commit, which has no `dist/`. Suite tests build in the job and run `.github/scripts/stage-dist.sh` before `$/test-and-analyse`.
