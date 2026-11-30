@@ -471,7 +471,7 @@ runs:
       env:
         TEST_FAIL_SIGNAL: ${{ steps.run_tests.outputs.failed }}
       with:
-        dir: ${{ inputs.working_directory }}
+        working_directory: ${{ inputs.working_directory }}
         unused_deps: ${{ steps.inputs.outputs.unused_deps }}
         knip_output: knip-output.json
         language: ${{ steps.inputs.outputs.language }}

@@ -494,16 +494,16 @@ if (
     GITHUB_WORKSPACE="$REPORTER_WS" \
     GITHUB_OUTPUT="$REPORTER_OUT" \
     GITHUB_STEP_SUMMARY="$REPORTER_SUMMARY" \
-    INPUT_DIR="app" \
+    INPUT_WORKING_DIRECTORY="app" \
     INPUT_UNUSED_DEPS="warn" \
     INPUT_KNIP_OUTPUT="knip-output.json" \
     INPUT_LANGUAGE="node" \
     node "${ACTION_ROOT}/reporter/index.mjs"
 ) && grep -q "<td>Unused files</td><td>1</td>" "$REPORTER_SUMMARY"; then
-    echo "✓ reporter reads Knip output from dir on the Actions runtime entrypoint"
+    echo "✓ reporter reads Knip output from working_directory on the Actions runtime entrypoint"
     passed=$((passed + 1))
 else
-    echo "✗ reporter reads Knip output from dir on the Actions runtime entrypoint"
+    echo "✗ reporter reads Knip output from working_directory on the Actions runtime entrypoint"
     echo "  GITHUB_OUTPUT:"
     cat "$REPORTER_OUT" || true
     failed=$((failed + 1))
