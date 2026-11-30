@@ -136,10 +136,11 @@ test('debug input: not a boolean fails', () => {
   assert.strictEqual(r.output, '')
 })
 
-test('github_token input: accepted', () => {
+test('github_token input: removed, fails as an undeclared input', () => {
   const r = run('pull_request', {pull_request: {number: 42}}, {env: {INPUT_GITHUB_TOKEN: 'x'}})
-  assert.strictEqual(r.status, 0)
-  assert.strictEqual(r.output, 'pr=42\n')
+  assert.strictEqual(r.status, 1)
+  assert.match(r.stdout, /Unknown input\(s\) for get-pr: github_token/)
+  assert.strictEqual(r.output, '')
 })
 
 test('undeclared input fails', () => {

@@ -1800,12 +1800,12 @@ jobs:
           [ "${GOT}" = "${WANT}" ] || { echo "::error::get-pr returned '${GOT}', expected '${WANT}'"; exit 1; }
           echo "✅ get-pr returned PR ${GOT}"
 
-      # bcgov/action-get-pr callers pass github_token and debug. Replay a push of
-      # a known squash merge so the API lookup runs with github_token.
+      # Replay a push of a known squash merge so the API lookup runs with an
+      # explicit token and debug logging.
       - name: Write push event fixture
         run: echo '{"after":"bfbe2bbff1595a92d7791fd478a2601cbde391c4"}' > "${RUNNER_TEMP}/push-event.json"
 
-      - name: Get PR number (push, github_token)
+      - name: Get PR number (push, explicit token)
         id: push
         uses: $/get-pr
         env:
@@ -1813,7 +1813,7 @@ jobs:
           TEST_EVENT_PATH: ${{ runner.temp }}/push-event.json
         with:
           debug: true
-          github_token: ${{ github.token }}
+          token: ${{ github.token }}
 
       - name: Verify push PR number
         env:
