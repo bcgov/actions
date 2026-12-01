@@ -10,7 +10,7 @@ Use [`test-and-analyse`](../README.md) instead; it runs the reporter for you.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `dir` | required | App/package directory, relative to the workspace unless absolute |
+| `working_directory` | required | App/package directory, relative to the workspace unless absolute |
 | `unused_deps` | `warn` | Dependency analysis mode: `off`, `warn` or `error` |
-| `knip_output` | `knip-output.json` | Knip JSON path, relative to `dir` |
+| `knip_output` | `knip-output.json` | Knip JSON path, relative to `working_directory` |
 | `language` | `node` | Primary language: `node`, `java` or `python` |

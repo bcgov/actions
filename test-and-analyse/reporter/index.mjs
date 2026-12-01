@@ -11,7 +11,7 @@ if (!workspace) {
   process.exit(1)
 }
 
-const dir = process.env.INPUT_DIR || '.'
+const dir = process.env.INPUT_WORKING_DIRECTORY || '.'
 process.chdir(path.resolve(workspace, dir))
 
 await import(
