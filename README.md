@@ -86,6 +86,25 @@ Scan a running site's URL with ZAP and Nuclei and upload SARIF to the Security t
 ### sysdig-monitor (moved)
 `sysdig-monitor` moved to [`bcgov/actions-openshift/sysdig-monitor`](https://github.com/bcgov/actions-openshift/tree/main/sysdig-monitor). Update callers to `bcgov/actions-openshift/sysdig-monitor@vX.Y.Z` after that suite releases.
 
+### [scoped-retry](./.github/workflows/scoped-retry.yml)
+Reusable workflow that inspects failed deploy runs for OpenShift connection timeouts (`:6443` or registry route) and re-runs only the failed jobs (up to 3 automatic re-runs).
+
+```yaml
+on:
+  workflow_run:
+    workflows: ["PR", "Merge", "Release"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    permissions:
+      actions: write
+    uses: bcgov/actions/.github/workflows/scoped-retry.yml@vX.Y.Z # Replace with latest release tag
+```
+
 ### [test-and-analyse](./test-and-analyse/)
 Universal Test and Analyze with Triggers, SonarCloud, and Multi-Language Support. Supports the following runtimes:
 - **Node.js**: Testing, dependency analysis with Knip, and safe-chain supply scanning (default).
