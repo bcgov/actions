@@ -106,6 +106,12 @@ async function runGuard(env = process.env, fetchImpl = fetch) {
     if (!cfg.environment) {
       throw new Error('GitHub Environments not used');
     }
+    const envLower = cfg.environment.toLowerCase();
+    if (envLower !== cfg.zone && !envLower.endsWith(`-${cfg.zone}`)) {
+      throw new Error(
+        `Environment '${cfg.environment}' does not match target '${cfg.target}' (${cfg.zone}).`
+      );
+    }
     if (
       cfg.eventName === 'pull_request' ||
       cfg.eventName === 'pull_request_target' ||
@@ -173,18 +179,26 @@ async function runGuard(env = process.env, fetchImpl = fetch) {
   }
 
   if (branchPolicy.custom_branch_policies) {
-    const policiesUrl = `${envUrl}/deployment-branch-policies?per_page=100`;
-    const policiesRes = await githubGetJson(policiesUrl, cfg.token, fetchImpl);
-    if (
-      !policiesRes.ok ||
-      !policiesRes.body ||
-      !Array.isArray(policiesRes.body.branch_policies)
-    ) {
-      throw new Error(
-        `Unable to read deployment branch policies for '${cfg.environment}' (HTTP ${policiesRes.status}).`
-      );
+    const policies = [];
+    for (let page = 1; ; page += 1) {
+      const policiesUrl = `${envUrl}/deployment-branch-policies?per_page=100&page=${page}`;
+      const policiesRes = await githubGetJson(policiesUrl, cfg.token, fetchImpl);
+      if (
+        !policiesRes.ok ||
+        !policiesRes.body ||
+        !Array.isArray(policiesRes.body.branch_policies)
+      ) {
+        throw new Error(
+          `Unable to read deployment branch policies for '${cfg.environment}' (HTTP ${policiesRes.status}).`
+        );
+      }
+      const batch = policiesRes.body.branch_policies;
+      policies.push(...batch);
+      const totalCount = Number(policiesRes.body.total_count ?? policies.length);
+      if (batch.length < 100 || policies.length >= totalCount) {
+        break;
+      }
     }
-    const policies = policiesRes.body.branch_policies;
     if (policies.length === 0) {
       throw new Error(
         `Environment '${cfg.environment}' has custom_branch_policies enabled but no policies configured.`

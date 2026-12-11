@@ -126,7 +126,7 @@ test('runGuard passes when prod has reviewers and custom branch policy matches m
         deployment_branch_policy: {protected_branches: false, custom_branch_policies: true},
       },
     },
-    '/environments/prod/deployment-branch-policies?per_page=100': {
+    '/environments/prod/deployment-branch-policies?per_page=100&page=1': {
       status: 200,
       body: {
         total_count: 2,
@@ -151,7 +151,7 @@ test('runGuard fails when ref does not match custom branch policy', async () => 
         deployment_branch_policy: {protected_branches: false, custom_branch_policies: true},
       },
     },
-    '/environments/prod/deployment-branch-policies?per_page=100': {
+    '/environments/prod/deployment-branch-policies?per_page=100&page=1': {
       status: 200,
       body: {
         total_count: 1,
@@ -169,4 +169,103 @@ test('globToRegex matches branch and tag patterns safely', () => {
   assert.equal(globToRegex('v*').test('v1.2.3'), true);
   assert.equal(globToRegex('main').test('main-other'), false);
   assert.equal(globToRegex('release-?').test('release-1'), true);
+});
+
+test('runGuard rejects environment mismatch with protected target', async () => {
+  await assert.rejects(
+    () =>
+      runGuard(
+        baseEnv({INPUT_TARGET: 'prod', INPUT_ENVIRONMENT: 'test'}),
+        mockFetch({})
+      ),
+    /does not match target/
+  );
+});
+
+test('runGuard blocks pull_request_target for test/prod', async () => {
+  await assert.rejects(
+    () =>
+      runGuard(
+        baseEnv({
+          INPUT_TARGET: 'prod',
+          INPUT_ENVIRONMENT: 'prod',
+          GITHUB_EVENT_NAME: 'pull_request_target',
+          GITHUB_REF: 'refs/heads/main',
+        }),
+        mockFetch({})
+      ),
+    /PR ref .* is not allowed/
+  );
+});
+
+test('runGuard handles protected_branches pass and fail', async () => {
+  const passFetch = mockFetch({
+    '/environments/test': {
+      status: 200,
+      body: {
+        protection_rules: [],
+        deployment_branch_policy: {protected_branches: true, custom_branch_policies: false},
+      },
+    },
+    '/branches/main': {status: 200, body: {name: 'main', protected: true}},
+  });
+  const res = await runGuard(
+    baseEnv({INPUT_TARGET: 'test', INPUT_ENVIRONMENT: 'test', INPUT_OC_NAMESPACE: 'abc123-test'}),
+    passFetch
+  );
+  assert.equal(res.status, 'ok');
+
+  const failFetch = mockFetch({
+    '/environments/test': {
+      status: 200,
+      body: {
+        protection_rules: [],
+        deployment_branch_policy: {protected_branches: true, custom_branch_policies: false},
+      },
+    },
+    '/branches/feature%2Fx': {status: 200, body: {name: 'feature/x', protected: false}},
+  });
+  await assert.rejects(
+    () =>
+      runGuard(
+        baseEnv({
+          INPUT_TARGET: 'test',
+          INPUT_ENVIRONMENT: 'test',
+          INPUT_OC_NAMESPACE: 'abc123-test',
+          GITHUB_REF_NAME: 'feature/x',
+        }),
+        failFetch
+      ),
+    /is not protected/
+  );
+});
+
+test('runGuard matches tag refType and paginates deployment-branch-policies', async () => {
+  const page1 = Array.from({length: 100}, (_, i) => ({name: `branch-${i}`, type: 'branch'}));
+  const fetchFn = mockFetch({
+    '/environments/prod': {
+      status: 200,
+      body: {
+        protection_rules: [{type: 'required_reviewers', reviewers: [{id: 1}]}],
+        deployment_branch_policy: {protected_branches: false, custom_branch_policies: true},
+      },
+    },
+    '/environments/prod/deployment-branch-policies?per_page=100&page=1': {
+      status: 200,
+      body: {total_count: 101, branch_policies: page1},
+    },
+    '/environments/prod/deployment-branch-policies?per_page=100&page=2': {
+      status: 200,
+      body: {total_count: 101, branch_policies: [{name: 'v*', type: 'tag'}]},
+    },
+  });
+  const res = await runGuard(
+    baseEnv({
+      GITHUB_REF: 'refs/tags/v1.0.0',
+      GITHUB_REF_NAME: 'v1.0.0',
+      GITHUB_REF_TYPE: 'tag',
+    }),
+    fetchFn
+  );
+  assert.equal(res.status, 'ok');
 });
