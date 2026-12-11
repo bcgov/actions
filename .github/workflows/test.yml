@@ -39,6 +39,10 @@ jobs:
               - 'shared/**'
               - 'input-enforcer/**'
               - '!*.md'
+            security-guard:
+              - 'security-guard/**'
+              - 'shared/**'
+              - '!*.md'
             diff-triggers:
               - 'diff-triggers/**'
               - 'shared/**'
@@ -1896,6 +1900,65 @@ jobs:
           done
           exit $fail
 
+  # ─── SECURITY GUARD ────────────────────────────────────────────────────────
+  test-security-guard:
+    name: Test Security Guard
+    needs: [filter]
+    if: contains(fromJSON(needs.filter.outputs.changes), 'security-guard') || contains(fromJSON(needs.filter.outputs.changes), 'workflows')
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Run Unit Tests
+        run: node --test security-guard/tests/unit.test.js
+
+      - name: Validate action.yml
+        run: |
+          pip install pyyaml -q
+          python3 -c "
+          import yaml
+          with open('security-guard/action.yml') as f:
+              action = yaml.safe_load(f)
+          assert action['runs'].get('using') == 'node24', 'runs.using must be node24'
+          assert action['inputs']['target'].get('required') is True, 'target must be required'
+          "
+
+      - name: PR target passes
+        id: pr_ok
+        uses: $/security-guard
+        with:
+          target: '1'
+          tag: '1.0.0'
+          oc_namespace: 'test-dev'
+
+      - name: Protected zone without environment fails closed
+        id: missing_env
+        continue-on-error: true
+        uses: $/security-guard
+        with:
+          target: prod
+
+      - name: Verify fail-closed behavior
+        env:
+          PR_OK: ${{ steps.pr_ok.outcome }}
+          MISSING_ENV: ${{ steps.missing_env.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$PR_OK" != "success" ]; then
+            echo "::error::security-guard failed for valid PR target"
+            exit 1
+          fi
+          if [ "$MISSING_ENV" != "failure" ]; then
+            echo "::error::security-guard must fail closed when prod has no environment"
+            exit 1
+          fi
+
   results:
     name: PR Results
     needs:
@@ -1912,6 +1975,7 @@ jobs:
       - test-get-pr
       - test-ghcr-cleanup
       - test-image-tracker
+      - test-security-guard
       - test-pr-description-add
       - test-pr-validate
       - test-pr-validate-lint

@@ -86,6 +86,19 @@ Scan a running site's URL with ZAP and Nuclei and upload SARIF to the Security t
 ### sysdig-monitor (moved)
 `sysdig-monitor` moved to [`bcgov/actions-openshift/sysdig-monitor`](https://github.com/bcgov/actions-openshift/tree/main/sysdig-monitor). Update callers to `bcgov/actions-openshift/sysdig-monitor@vX.Y.Z` after that suite releases.
 
+### [security-guard](./security-guard/)
+Fail-closed pre-deploy security guard verifying inputs, target environment configuration, deployment branch policies, required reviewers on `prod`, and namespace alignment.
+
+```yaml
+- name: Security Guard
+  uses: bcgov/actions/security-guard@vX.Y.Z # Replace with latest release tag
+  with:
+    target: ${{ inputs.target }}
+    environment: ${{ inputs.environment }}
+    tag: ${{ inputs.tag }}
+    oc_namespace: ${{ vars.OC_NAMESPACE }}
+```
+
 ### [test-and-analyse](./test-and-analyse/)
 Universal Test and Analyze with Triggers, SonarCloud, and Multi-Language Support. Supports the following runtimes:
 - **Node.js**: Testing, dependency analysis with Knip, and safe-chain supply scanning (default).
