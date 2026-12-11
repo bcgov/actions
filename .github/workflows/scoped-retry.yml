@@ -46,9 +46,19 @@ jobs:
             exit 0
           fi
 
-          attempt="${EVENT_ATTEMPT:-}"
-          if [ -z "${attempt}" ]; then
-            attempt="$(gh api "repos/${REPO}/actions/runs/${run_id}" --jq '.run_attempt')"
+          if [ -n "${INPUT_RUN_ID}" ]; then
+            run_info="$(gh api "repos/${REPO}/actions/runs/${run_id}" --jq '[.conclusion, .run_attempt] | @tsv')"
+            IFS=$'\t' read -r conclusion attempt <<< "${run_info}"
+            if [ "${conclusion}" != "failure" ]; then
+              echo "Run ${run_id} conclusion is '${conclusion}' (not 'failure'); skipping retry."
+              echo "timeout_failure=false" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+          else
+            attempt="${EVENT_ATTEMPT:-}"
+            if [ -z "${attempt}" ]; then
+              attempt="$(gh api "repos/${REPO}/actions/runs/${run_id}" --jq '.run_attempt')"
+            fi
           fi
           if [ "${attempt}" -ge "${MAX_ATTEMPTS}" ]; then
             echo "Run ${run_id} is on attempt ${attempt} (max ${MAX_ATTEMPTS}); skipping retry."
