@@ -1,0 +1,30 @@
+name: 'Security Guard'
+description: 'Fail closed when GitHub deploy security settings, environment branch policies, required reviewers, or inputs are not met.'
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  target:
+    description: 'Deployment target: a zone (dev, test, prod) or positive integer PR number.'
+    required: true
+  environment:
+    description: 'GitHub Environment name used by the deploy job (required for test and prod).'
+    required: false
+    default: ''
+  tag:
+    description: 'Container or artifact tag to validate against ^[A-Za-z0-9_.-]+$.'
+    required: false
+    default: ''
+  oc_namespace:
+    description: 'OpenShift namespace (when set, must end with -dev, -test, or -prod matching target).'
+    required: false
+    default: ''
+  token:
+    description: 'GitHub token with actions: read and contents: read.'
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: 'node24'
+  main: 'index.js'
