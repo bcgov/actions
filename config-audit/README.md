@@ -1,5 +1,7 @@
 # config-audit
 
+> **Experimental:** This action is outside the v1.0.0 stability promise. It is intended to become a supported offering, but may change or be removed without a major version bump until it graduates.
+
 Audits repository deploy and security settings (`test` and `prod` environment deployment branch policies, required reviewers, and repository secret scanning / push protection) and opens or updates a drift issue when gaps are found.
 
 Detection only — never wire this into a merge or release gate.

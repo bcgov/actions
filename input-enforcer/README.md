@@ -1,5 +1,7 @@
 # Input Enforcer
 
+> **Experimental:** This action is outside the v1.0.0 stability promise. It is intended to become a supported offering, but may change or be removed without a major version bump until it graduates.
+
 Fail when a caller passes an input the action does not declare. GitHub on its own only warns ("Unexpected input(s)") on an undeclared `with:` key and keeps going, so a typo or stale key is silently ignored.
 
 The check is declare-vs-given only: it reads the calling action's `action.yml` and the keys passed. Nothing is configured per action. The error names each bad key, lists the declared inputs and links the action's README:

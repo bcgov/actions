@@ -1,5 +1,7 @@
 'use strict';
 
+console.log('::warning title=Experimental action::This action is experimental and outside the v1.0.0 stability promise. It is intended to become a supported offering, but may change or be removed without a major version bump until it graduates.');
+
 const fs = require('node:fs');
 const process = require('node:process');
 const {getInput, getToken, parseBool, parseList} = require('../shared/inputs.js');

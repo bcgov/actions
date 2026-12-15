@@ -1,5 +1,7 @@
 # security-guard
 
+> **Experimental:** This action is outside the v1.0.0 stability promise. It is intended to become a supported offering, but may change or be removed without a major version bump until it graduates.
+
 Fail-closed pre-deploy security guard for GitHub Actions. Verifies inputs, target environment configuration, deployment branch policies, required reviewers on `prod`, and namespace alignment before a deploy runs.
 
 ## Permissions
