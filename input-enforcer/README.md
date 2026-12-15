@@ -1,6 +1,6 @@
 # Input Enforcer
 
-> **Experimental:** Not covered by the v1.0.0 stability promise. Intended for support, but may change or be removed without a major version bump.
+> **Supported:** Covered by the v1.0.0 stability promise. The OpenShift actions invoke this internally, so it is integral to their releases.
 
 Fail when a caller passes an input the action does not declare. GitHub on its own only warns ("Unexpected input(s)") on an undeclared `with:` key and keeps going, so a typo or stale key is silently ignored.
 
