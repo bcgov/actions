@@ -5,6 +5,10 @@ branding:
   color: "blue"
 
 inputs:
+  lint:
+    description: "Workflow lint mode: strict (fail on findings, default), warn (annotate only), or off."
+    required: false
+    default: "strict"
   markdown:
     description: "Markdown to append to the PR description once. Empty skips it. Needs pull-requests: write."
     required: false
@@ -57,6 +61,7 @@ runs:
       shell: bash
       env:
         ACTIONLINT_CONFIG: ${{ github.action_path }}/actionlint.yaml
+        LINT_MODE: ${{ inputs.lint }}
       run: bash "${{ github.action_path }}/lint-workflows.sh"
 
     - name: PR Description
