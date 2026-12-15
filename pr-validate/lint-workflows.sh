@@ -9,6 +9,12 @@ version="${ACTIONLINT_VERSION:-v1.7.12}"
 # Bump this with the version. The tag can move; the asset checksum cannot.
 expected_sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
 config="${ACTIONLINT_CONFIG:?ACTIONLINT_CONFIG is required}"
+lint_mode="${LINT_MODE:-strict}"
+case "$lint_mode" in
+  strict|warn) ;;
+  off) echo "Workflow lint disabled (lint: off)."; exit 0 ;;
+  *) echo "::error title=pr-validate lint mode::Unknown lint mode '${lint_mode}' (expected strict, warn, or off)"; exit 1 ;;
+esac
 workspace="${ACTIONLINT_WORKSPACE:-${GITHUB_WORKSPACE:-.}}"
 
 if [[ ! -f "$config" ]]; then
@@ -74,5 +80,9 @@ status=0
 # formats passed to bcgov/actions* with the same parser the actions use.
 if ! node "${here}/list-inputs.js" "${workflow_files[@]}"; then
   status=1
+fi
+if [[ "$lint_mode" == "warn" && "$status" -ne 0 ]]; then
+  echo "::warning title=pr-validate lint::Workflow lint findings above are warnings only (lint: warn)."
+  exit 0
 fi
 exit "$status"
