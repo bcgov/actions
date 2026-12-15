@@ -1,6 +1,6 @@
 # GHCR Cleanup
 
-> **Experimental:** This action is outside the v1.0.0 stability promise. It is intended to become a supported offering, but may change or be removed without a major version bump until it graduates.
+> **Experimental:** Not covered by the v1.0.0 stability promise. Intended for support, but may change or be removed without a major version bump.
 
 Opt-in cleanup of this repository's GHCR package versions: deletes images left
 by closed pull requests and untagged versions nothing references. Nothing runs

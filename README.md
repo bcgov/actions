@@ -12,7 +12,7 @@ A centralized repository for custom GitHub Actions and workflows provided to the
 
 **Supported** actions are wired into [QuickStart for OpenShift](https://github.com/bcgov/quickstart-openshift) and covered by the v1.0.0 stability promise: breaking changes require a major version bump.
 
-**Experimental** actions — config-audit, ghcr-cleanup, input-enforcer, security-guard — are outside that promise. They are intended to become supported offerings, but may change or be removed without a major version bump until they graduate. Experimental actions emit a warning annotation at runtime, except input-enforcer: supported actions invoke it internally, so it carries no annotation — its lack of a warning does not make it supported.
+**Experimental** actions — config-audit, ghcr-cleanup, input-enforcer, security-guard — are outside that promise. Intended for support, but may change or be removed without a major version bump. Experimental actions emit a warning annotation at runtime, except input-enforcer: supported actions invoke it internally, so it carries no annotation — its lack of a warning does not make it supported.
 
 ### [builder](./builder/)
 Conditional container builder with automatic tag management. Publishes to GitHub Container Registry (`ghcr.io`).

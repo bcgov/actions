@@ -1,6 +1,6 @@
 # config-audit
 
-> **Experimental:** This action is outside the v1.0.0 stability promise. It is intended to become a supported offering, but may change or be removed without a major version bump until it graduates.
+> **Experimental:** Not covered by the v1.0.0 stability promise. Intended for support, but may change or be removed without a major version bump.
 
 Audits repository deploy and security settings (`test` and `prod` environment deployment branch policies, required reviewers, and repository secret scanning / push protection) and opens or updates a drift issue when gaps are found.
 
