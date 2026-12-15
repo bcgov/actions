@@ -1,5 +1,7 @@
 'use strict';
 
+console.log('::warning title=Experimental action::Experimental: not covered by the v1.0.0 stability promise. Intended for support, but may change or be removed without a major version bump.');
+
 const process = require('node:process');
 const {getInput, getToken} = require('../shared/inputs.js');
 

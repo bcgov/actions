@@ -1,5 +1,7 @@
 # Input Enforcer
 
+> **Supported:** Covered by the v1.0.0 stability promise. The OpenShift actions invoke this internally, so it is integral to their releases.
+
 Fail when a caller passes an input the action does not declare. GitHub on its own only warns ("Unexpected input(s)") on an undeclared `with:` key and keeps going, so a typo or stale key is silently ignored.
 
 The check is declare-vs-given only: it reads the calling action's `action.yml` and the keys passed. Nothing is configured per action. The error names each bad key, lists the declared inputs and links the action's README:

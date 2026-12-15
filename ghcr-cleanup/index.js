@@ -1,3 +1,4 @@
+console.log('::warning title=Experimental action::Experimental: not covered by the v1.0.0 stability promise. Intended for support, but may change or be removed without a major version bump.');
 const fs = require('node:fs')
 const process = require('node:process')
 

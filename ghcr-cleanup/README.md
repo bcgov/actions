@@ -1,5 +1,7 @@
 # GHCR Cleanup
 
+> **Experimental:** Not covered by the v1.0.0 stability promise. Intended for support, but may change or be removed without a major version bump.
+
 Opt-in cleanup of this repository's GHCR package versions: deletes images left
 by closed pull requests and untagged versions nothing references. Nothing runs
 unless a workflow calls the action, and it only deletes with `dry_run: false`.
