@@ -16,6 +16,14 @@ Conditional container builder with automatic tag management. Publishes to GitHub
   uses: bcgov/actions/builder@vX.Y.Z # Replace with latest release tag
 ```
 
+### [config-audit](./config-audit/)
+Audits repository deploy environment policies, required reviewers, and secret scanning settings, opening or updating a drift issue when gaps are found.
+
+```yaml
+- name: Audit Deploy Settings
+  uses: bcgov/actions/config-audit@vX.Y.Z # Replace with latest release tag
+```
+
 ### [diff-triggers](./diff-triggers/)
 Checks git diff for file and path changes to conditionally trigger workflow jobs.
 
