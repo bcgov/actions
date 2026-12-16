@@ -12,7 +12,7 @@ A centralized repository for custom GitHub Actions and workflows provided to the
 
 **Supported** actions are wired into [QuickStart for OpenShift](https://github.com/bcgov/quickstart-openshift) and covered by the v1.0.0 stability promise: breaking changes require a major version bump.
 
-**Experimental** actions — config-audit, ghcr-cleanup — are outside that promise. Intended for support, but may change or be removed without a major version bump. Experimental actions emit a warning annotation at runtime.
+**Experimental** actions — ghcr-cleanup — are outside that promise. Intended for support, but may change or be removed without a major version bump. Experimental actions emit a warning annotation at runtime.
 
 input-enforcer is supported: the OpenShift actions invoke it internally, so it is integral to their releases and covered by the same promise.
 
@@ -22,14 +22,6 @@ Conditional container builder with automatic tag management. Publishes to GitHub
 ```yaml
 - name: Build Container
   uses: bcgov/actions/builder@vX.Y.Z # Replace with latest release tag
-```
-
-### [config-audit](./config-audit/)
-Audits repository deploy environment policies, required reviewers, and secret scanning settings, opening or updating a drift issue when gaps are found.
-
-```yaml
-- name: Audit Deploy Settings
-  uses: bcgov/actions/config-audit@vX.Y.Z # Replace with latest release tag
 ```
 
 ### [diff-triggers](./diff-triggers/)
