@@ -40,32 +40,32 @@ runs:
         source "${{ github.action_path }}/fork-notice.sh"
         echo "::warning::$(fork_pr_warning)"
 
+    # Shared enum parser: any case, trimmed, unknown modes fail (shared/README.md)
     - name: Check title mode
+      id: title-mode
       shell: bash
       env:
-        TITLE_MODE: ${{ inputs.title }}
+        INPUT_TITLE: ${{ inputs.title }}
       run: |
-        case "$TITLE_MODE" in
-          strict|warn|off) ;;
-          *) echo "::error title=pr-validate title mode::Unknown title mode '${TITLE_MODE}' (expected strict, warn, or off)"; exit 1 ;;
-        esac
+        mode="$(node "${{ github.action_path }}/../shared/inputs.js" enum title strict,warn,off strict)"
+        echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
     - name: Conventional Commits
-      if: github.event_name == 'pull_request' && inputs.title != 'off'
-      continue-on-error: ${{ inputs.title == 'warn' }}
+      if: github.event_name == 'pull_request' && steps.title-mode.outputs.mode != 'off'
+      continue-on-error: ${{ steps.title-mode.outputs.mode == 'warn' }}
       id: semantic
       uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
 
     - name: Conventional Commits Instructions
-      if: always() && steps.semantic.outcome == 'failure' && inputs.title == 'strict'
+      if: always() && steps.semantic.outcome == 'failure' && steps.title-mode.outputs.mode == 'strict'
       shell: bash
       run: |
         echo "::error::Title validation failed. Please edit the PR title at the top of the page to match Conventional Commits (e.g. 'feat: ...', 'fix: ...'). This job will automatically re-run as soon as you save the new title—no manual retry needed! See https://www.conventionalcommits.org/"
 
     - name: Conventional Commits Warning
-      if: always() && steps.semantic.outcome == 'failure' && inputs.title == 'warn'
+      if: always() && steps.semantic.outcome == 'failure' && steps.title-mode.outputs.mode == 'warn'
       shell: bash
       run: |
         echo "::warning title=pr-validate title::PR title does not match Conventional Commits (e.g. 'feat: ...', 'fix: ...'). Warning only (title: warn). See https://www.conventionalcommits.org/"
