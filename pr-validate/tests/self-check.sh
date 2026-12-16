@@ -325,6 +325,38 @@ jobs:
 EOF
 lint_fixture pass "one item per line, single values, expressions and other actions pass"
 
+
+# Title mode goes through the shared enum parser: any case, trimmed, unknown fails.
+title_mode() { INPUT_TITLE="$1" node "$repo/shared/inputs.js" enum title strict,warn,off strict; }
+assert_contains "$(title_mode ' WARN ')" "warn" "title mode WARN normalizes to warn"
+assert_contains "$(title_mode 'Off')" "off" "title mode Off normalizes to off"
+assert_contains "$(title_mode '')" "strict" "empty title mode defaults to strict"
+set +e
+title_mode bogus >/tmp/pr-validate-title-mode.txt 2>&1
+status=$?
+set -e
+if [[ "$status" -ne 0 ]] && grep -q "Use one of: strict, warn, off" /tmp/pr-validate-title-mode.txt; then
+  echo "ok  unknown title mode fails"
+  passed=$((passed + 1))
+else
+  echo "FAIL  unknown title mode fails"
+  cat /tmp/pr-validate-title-mode.txt
+  failed=$((failed + 1))
+fi
+
+# The normalized mode, not the raw input, drives the title check conditions.
+action_yml="$(cat "$root/action.yml")"
+assert_contains "$action_yml" "steps.title-mode.outputs.mode != 'off'" "off skips the title check"
+assert_contains "$action_yml" "continue-on-error: \${{ steps.title-mode.outputs.mode == 'warn' }}" "warn does not fail the job"
+assert_contains "$action_yml" "steps.title-mode.outputs.mode == 'strict'" "strict shows fix instructions"
+if [[ "$action_yml" == *"inputs.title =="* || "$action_yml" == *"inputs.title !="* ]]; then
+  echo "FAIL  title conditions use the normalized mode, not the raw input"
+  failed=$((failed + 1))
+else
+  echo "ok  title conditions use the normalized mode, not the raw input"
+  passed=$((passed + 1))
+fi
+
 rm -rf "$fixture"
 
 echo ""

@@ -992,6 +992,33 @@ jobs:
         with:
           markdown: 'pr-validate wrapper integration test'
 
+      # Uppercase and padded on purpose: the shared enum parser normalizes both.
+      - name: Test pr-validate title warn mode
+        if: github.event_name == 'pull_request'
+        uses: $/pr-validate
+        with:
+          title: ' WARN '
+
+      - name: Test pr-validate title off mode
+        if: github.event_name == 'pull_request'
+        uses: $/pr-validate
+        with:
+          title: off
+
+      - name: Test pr-validate unknown title mode
+        id: title-unknown
+        continue-on-error: true
+        uses: $/pr-validate
+        with:
+          title: bogus
+
+      - name: Assert unknown title mode failed
+        run: |
+          if [ "${{ steps.title-unknown.outcome }}" != "failure" ]; then
+            echo "::error::pr-validate accepted an unknown title mode"
+            exit 1
+          fi
+
   test-pr-description-add:
     name: Test PR Description Add
     # Serialized after test-pr-validate: both rewrite this PR's description.

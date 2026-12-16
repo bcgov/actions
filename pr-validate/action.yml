@@ -9,6 +9,10 @@ inputs:
     description: "Workflow lint mode: strict (fail on findings, default), warn (annotate only), or off."
     required: false
     default: "strict"
+  title:
+    description: "PR title check mode: strict (Conventional Commits enforced, default), warn (annotate only), or off."
+    required: false
+    default: "strict"
   markdown:
     description: "Markdown to append to the PR description once. Empty skips it. Needs pull-requests: write."
     required: false
@@ -36,18 +40,35 @@ runs:
         source "${{ github.action_path }}/fork-notice.sh"
         echo "::warning::$(fork_pr_warning)"
 
+    # Shared enum parser: any case, trimmed, unknown modes fail (shared/README.md)
+    - name: Check title mode
+      id: title-mode
+      shell: bash
+      env:
+        INPUT_TITLE: ${{ inputs.title }}
+      run: |
+        mode="$(node "${{ github.action_path }}/../shared/inputs.js" enum title strict,warn,off strict)"
+        echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
     - name: Conventional Commits
-      if: github.event_name == 'pull_request'
+      if: github.event_name == 'pull_request' && steps.title-mode.outputs.mode != 'off'
+      continue-on-error: ${{ steps.title-mode.outputs.mode == 'warn' }}
       id: semantic
       uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
 
     - name: Conventional Commits Instructions
-      if: failure() && steps.semantic.outcome == 'failure'
+      if: always() && steps.semantic.outcome == 'failure' && steps.title-mode.outputs.mode == 'strict'
       shell: bash
       run: |
         echo "::error::Title validation failed. Please edit the PR title at the top of the page to match Conventional Commits (e.g. 'feat: ...', 'fix: ...'). This job will automatically re-run as soon as you save the new title—no manual retry needed! See https://www.conventionalcommits.org/"
+
+    - name: Conventional Commits Warning
+      if: always() && steps.semantic.outcome == 'failure' && steps.title-mode.outputs.mode == 'warn'
+      shell: bash
+      run: |
+        echo "::warning title=pr-validate title::PR title does not match Conventional Commits (e.g. 'feat: ...', 'fix: ...'). Warning only (title: warn). See https://www.conventionalcommits.org/"
 
     # After the title check. A failed step skips the rest of the composite, and the
     # title failure is the one that tells the author to edit and wait for a re-run.

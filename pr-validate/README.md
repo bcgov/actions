@@ -4,7 +4,7 @@ Validate Pull Request metadata and apply organizational guardrails to contributo
 
 ## Features
 
-- ✅ **Conventional Commits**: Enforces semantic pull request titles (e.g. `feat: ...`, `fix: ...`) per [conventionalcommits.org](https://www.conventionalcommits.org/) using `amannn/action-semantic-pull-request`.
+- ✅ **Conventional Commits**: Enforces semantic pull request titles (e.g. `feat: ...`, `fix: ...`) per [conventionalcommits.org](https://www.conventionalcommits.org/) using `amannn/action-semantic-pull-request`. This is the standard and the expected configuration: leave `title` unset, or set it to `strict` (the default), which fails non-conforming titles. `warn` (annotate only) and `off` (skip) exist only as an escape hatch for repos mandated to use ticket-prefixed titles; they are not a recommended alternative.
 - ✅ **Educational UX**: Provides explicit, custom GitHub annotations when title validation fails, instructing contributors exactly how to fix the issue without manually retrying CI.
 - ✅ **PR description**: Optional `markdown` is appended to the PR description once (checkbox state is ignored when checking for it). Shorthand for [pr-description-add](../pr-description-add/), which also works outside `pull_request` events.
 - ✅ **Fork notice**: Emits a warning on fork pull requests with a link to fork CI configuration guidance. Validation continues (conventional commits, etc.).
