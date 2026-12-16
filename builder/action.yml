@@ -153,6 +153,8 @@ runs:
           printf '%s\n' "${tags}"
           echo "EOF"
         } >> "$GITHUB_OUTPUT"
+        tags_csv=$(printf '%s\n' "${tags}" | grep -v '^$' | paste -sd,)
+        echo "tags_csv=${tags_csv}" >> "$GITHUB_OUTPUT"
 
         # Extract first tag for artifact naming (sanitized for artifact name compatibility).
         # Fallback to 'artifact' if sanitized tag is empty.
@@ -270,7 +272,7 @@ runs:
       if: steps.build.outputs.triggered == 'true'
       shell: bash
       env:
-        INPUT_TAGS: ${{ steps.vars.outputs.tags }}
+        INPUT_TAGS: ${{ steps.vars.outputs.tags_csv }}
         META_LABELS: ${{ steps.meta.outputs.labels || '' }}
         META_ANNOTATIONS: ${{ steps.meta.outputs.annotations || '' }}
         SOURCE_SHA: ${{ steps.vars.outputs.source_sha }}
@@ -279,10 +281,10 @@ runs:
         # shellcheck source=context.sh
         source "${{ github.action_path }}/context.sh"
 
-        # Format custom tags from multiline to comma-separated full registry image URLs
+        # Format custom tags from comma-separated to full registry image URLs
         final_tags=""
         if [ -n "${INPUT_TAGS}" ]; then
-          filtered_tags=$(printf '%s\n' "${INPUT_TAGS}" | grep -v '^$' || true)
+          filtered_tags=$(printf '%s\n' "${INPUT_TAGS}" | tr ',' '\n' | grep -v '^$' || true)
           if [ -n "${filtered_tags}" ]; then
             final_tags=$(printf '%s\n' "${filtered_tags}" | sed "s|^|${{ steps.vars.outputs.registry }}/${{ steps.vars.outputs.image_path }}:|" | tr '[:upper:]' '[:lower:]' | paste -sd,)
           fi
@@ -460,8 +462,8 @@ runs:
             echo "> Attestation failed. Check logs for details." >> $GITHUB_STEP_SUMMARY
           fi
         else
-          echo "retagged: ${{ inputs.tag_fallback }} -> ${{ steps.vars.outputs.tags }}"
-          echo "| **retagged** | \`${{ inputs.tag_fallback }} -> ${{ steps.vars.outputs.tags }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "retagged: ${{ inputs.tag_fallback }} -> ${{ steps.vars.outputs.tags_csv }}"
+          echo "| **retagged** | \`${{ inputs.tag_fallback }} -> ${{ steps.vars.outputs.tags_csv }}\` |" >> $GITHUB_STEP_SUMMARY
         fi
         echo "-----------------------"
 
