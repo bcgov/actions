@@ -73,7 +73,8 @@ jobs:
           while IFS= read -r job_id; do
             [ -z "${job_id}" ] && continue
             if gh api "repos/${REPO}/actions/jobs/${job_id}/logs" 2>/dev/null \
-                | grep -E ':6443: i/o timeout|Client\.Timeout exceeded while awaiting headers|request canceled while waiting for connection|net/http: TLS handshake timeout|Test timeout of [0-9]+ms exceeded|browserType\.launch.*(Timeout|Failed to launch)|page\.goto: Timeout|Navigation timeout of [0-9]+ ms exceeded|net::ERR_(CONNECTION_RESET|CONNECTION_REFUSED|CONNECTION_CLOSED|CONNECTION_TIMED_OUT|TIMED_OUT|NAME_NOT_RESOLVED|NETWORK_CHANGED|INTERNET_DISCONNECTED)' >/dev/null; then
+                | grep -Ev 'Expected( (string|pattern|value))?:|Received( (string|pattern|value))?:|^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z[[:space:]]+)?(>[[:space:]]*)?[0-9]+[[:space:]]*\|' \
+                | grep -E ':6443: i/o timeout|Client\.Timeout exceeded while awaiting headers|request canceled while waiting for connection|net/http: TLS handshake timeout|Test timeout of [0-9]+ms exceeded|browserType\.launch.*(Timeout|Failed to launch|Target page, context or browser has been closed)|page\.goto: Timeout|Navigation timeout of [0-9]+ ms exceeded|net::ERR_(CONNECTION_RESET|CONNECTION_REFUSED|CONNECTION_CLOSED|CONNECTION_TIMED_OUT|TIMED_OUT|NAME_NOT_RESOLVED|NETWORK_CHANGED|INTERNET_DISCONNECTED)' >/dev/null; then
               echo "Job ${job_id} failed on a transient timeout or E2E flake."
               found=true
               break
