@@ -103,7 +103,7 @@ Scan a running site's URL with ZAP and Nuclei and upload SARIF to the Security t
 `sysdig-monitor` moved to [`bcgov/actions-openshift/sysdig-monitor`](https://github.com/bcgov/actions-openshift/tree/main/sysdig-monitor). Update callers to `bcgov/actions-openshift/sysdig-monitor@vX.Y.Z` after that suite releases.
 
 ### [scoped-retry](./.github/workflows/scoped-retry.yml)
-Reusable workflow that inspects failed deploy runs for OpenShift connection timeouts (`:6443` or registry route) and re-runs only the failed jobs (up to 3 automatic re-runs).
+Reusable workflow that inspects failed runs for transient failures — OpenShift connection timeouts (`:6443` or registry route) and E2E flakes (Playwright test/navigation timeouts, browser launch failures, `net::ERR_` connection errors) — and re-runs only the failed jobs (up to 3 automatic re-runs). Real assertion failures do not match the flake signatures and still fail.
 
 ```yaml
 on:
