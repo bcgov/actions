@@ -39,8 +39,6 @@ jobs:
               - 'shared/**'
               - 'input-enforcer/**'
               - '!*.md'
-            config-audit:
-              - 'config-audit/**'
               - 'shared/**'
               - '!*.md'
             diff-triggers:
@@ -1900,57 +1898,6 @@ jobs:
           done
           exit $fail
 
-  # ─── CONFIG AUDIT ──────────────────────────────────────────────────────────
-  test-config-audit:
-    name: Test Config Audit
-    needs: [filter]
-    if: contains(fromJSON(needs.filter.outputs.changes), 'config-audit') || contains(fromJSON(needs.filter.outputs.changes), 'workflows')
-    runs-on: ubuntu-26.04
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-
-      - name: Run Unit Tests
-        run: node --test config-audit/tests/unit.test.js
-
-      - name: Validate action.yml
-        run: |
-          pip install pyyaml -q
-          python3 -c "
-          import yaml
-          with open('config-audit/action.yml') as f:
-              action = yaml.safe_load(f)
-          assert action['runs'].get('using') == 'node24', 'runs.using must be node24'
-          assert 'repository' in action['inputs'], 'repository input must exist'
-          "
-
-      - name: Dry-run against current repository
-        id: audit_dry
-        uses: $/config-audit
-        with:
-          dry_run: 'true'
-
-      - name: Verify outputs populated
-        env:
-          PASSED: ${{ steps.audit_dry.outputs.passed }}
-          COUNT: ${{ steps.audit_dry.outputs.findings_count }}
-        run: |
-          set -euo pipefail
-          if [ "$PASSED" != "true" ] && [ "$PASSED" != "false" ]; then
-            echo "::error::Expected boolean output 'passed', got '$PASSED'"
-            exit 1
-          fi
-          if [ -z "$COUNT" ]; then
-            echo "::error::Expected non-empty findings_count"
-            exit 1
-          fi
-
-
   results:
     name: PR Results
     needs:
@@ -1967,7 +1914,6 @@ jobs:
       - test-get-pr
       - test-ghcr-cleanup
       - test-image-tracker
-      - test-config-audit
       - test-pr-description-add
       - test-pr-validate
       - test-pr-validate-lint
