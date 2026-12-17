@@ -129,16 +129,53 @@ if [ "${INPUT_NOTIFY_AUTHOR:-true}" == "true" ]; then
   fi
 fi
 
-# Determine whether CODEOWNERS should be included
+# Reuse one open issue with this exact title, or create one. Looked up
+# before CODEOWNERS inclusion: on reuse, owners are re-notified even in
+# fallback mode with an author resolved (automation authors included).
+# ponytail: title match scans at most 100 open issues (gh list order, first exact hit).
+# Two overlapping runs can both miss and both create. No lock.
+MATCHED_NUM=""
+MATCHED_ASSIGNEES=""
+REPO="${GITHUB_REPOSITORY:-}"
+if [ -n "${INPUT_TOKEN:-}" ]; then
+  REPO="${GITHUB_REPOSITORY:?Missing GITHUB_REPOSITORY}"
+  LIST_OUT="$(GH_TOKEN="${INPUT_TOKEN}" gh issue list \
+    --repo "$REPO" \
+    --state open \
+    --limit 100 \
+    --json number,title,assignees \
+    --jq '.[] | [.number, .title, ([.assignees[].login] | join(","))] | @tsv')"
+  while IFS=$'\t' read -r num title existing; do
+    [ -z "$num" ] && continue
+    [ "$title" = "$INPUT_TITLE" ] || continue
+    MATCHED_NUM="$num"
+    MATCHED_ASSIGNEES="$existing"
+    break
+  done <<< "$LIST_OUT"
+elif [ "${INPUT_DRY_RUN:-}" != "true" ]; then
+  echo "Missing required token (INPUT_TOKEN)" >&2
+  exit 1
+fi
+
+# Determine whether CODEOWNERS should be included. Required (missing or
+# empty CODEOWNERS fails the job) is narrower than included: fallback on
+# reuse includes owners best-effort, so a repo with no CODEOWNERS still
+# gets its reuse comment instead of a hard failure it never had before.
 INCLUDE_CODEOWNERS=false
+CODEOWNERS_REQUIRED=false
 
 if [ "$NOTIFY_CODEOWNERS_MODE" == "always" ]; then
   INCLUDE_CODEOWNERS=true
+  CODEOWNERS_REQUIRED=true
 elif [ "$NOTIFY_CODEOWNERS_MODE" == "never" ]; then
   INCLUDE_CODEOWNERS=false
 else
-  # "fallback": include CODEOWNERS only if no human authors were identified
+  # "fallback": include CODEOWNERS if no human authors were identified,
+  # and on reuse regardless of who triggered the run
   if [ ${#AUTHORS_LIST[@]} -eq 0 ]; then
+    INCLUDE_CODEOWNERS=true
+    CODEOWNERS_REQUIRED=true
+  elif [ -n "$MATCHED_NUM" ]; then
     INCLUDE_CODEOWNERS=true
   fi
 fi
@@ -245,12 +282,16 @@ fetch_codeowners() {
   done < <(node "$CODEOWNERS_JS" search-order)
   return 1
 }
-# Fetch only when CODEOWNERS is required (always, or fallback with no author/merger)
+# Fetch only when CODEOWNERS is included (always, fallback with no
+# author/merger, or fallback on reuse)
 if [ -z "$CODEOWNERS_PATH" ] && [ "$INCLUDE_CODEOWNERS" == "true" ]; then
   fetch_codeowners || true
   if [ -z "$CODEOWNERS_HANDLES" ] && [ -z "$CODEOWNERS_TEAMS" ]; then
-    echo "::error::No names returned from codeowners"
-    exit 1
+    if [ "$CODEOWNERS_REQUIRED" == "true" ]; then
+      echo "::error::No names returned from codeowners"
+      exit 1
+    fi
+    echo "::warning ::workflow-notifier: no CODEOWNERS names found; owners not re-notified on reuse of issue #${MATCHED_NUM}"
   fi
 fi
 
@@ -296,7 +337,7 @@ for author in "${AUTHORS_LIST[@]}"; do
   if [ -z "$ASSIGNEES" ]; then
     ASSIGNEES="$author"
   else
-    if ! echo "$ASSIGNEES" | tr ',' '\n' | grep -i -q -x "$author"; then
+    if ! echo "$ASSIGNEES" | tr ',' '\n' | grep -i -q -F -x "$author"; then
       ASSIGNEES="${ASSIGNEES},${author}"
     fi
   fi
@@ -306,7 +347,7 @@ for user in "${NOTIFY_USERS[@]}"; do
   log_debug "Adding notify_users user to assignees: ${user}"
   if [ -z "$ASSIGNEES" ]; then
     ASSIGNEES="$user"
-  elif ! echo "$ASSIGNEES" | tr ',' '\n' | grep -i -q -x "$user"; then
+  elif ! echo "$ASSIGNEES" | tr ',' '\n' | grep -i -q -F -x "$user"; then
     ASSIGNEES="${ASSIGNEES},${user}"
   fi
 done
@@ -320,7 +361,7 @@ if [ "$INCLUDE_CODEOWNERS" == "true" ] && [ -n "$CODEOWNERS_HANDLES" ]; then
     if [ -z "$ASSIGNEES" ]; then
       ASSIGNEES="$owner"
     else
-      if ! echo "$ASSIGNEES" | tr ',' '\n' | grep -i -q -x "$owner"; then
+      if ! echo "$ASSIGNEES" | tr ',' '\n' | grep -i -q -F -x "$owner"; then
         ASSIGNEES="${ASSIGNEES},${owner}"
       fi
     fi
@@ -332,7 +373,7 @@ if [ "$INCLUDE_CODEOWNERS" == "true" ] && [ -n "$CODEOWNERS_TEAMS" ]; then
   IFS=',' read -r -a CO_TEAMS_ARRAY <<< "$CODEOWNERS_TEAMS" || true
   for team in "${CO_TEAMS_ARRAY[@]}"; do
     [ -z "$team" ] && continue
-    if ! printf '%s' "$TEAM_MENTIONS" | tr ' ' '\n' | grep -i -q -x "@${team}"; then
+    if ! printf '%s' "$TEAM_MENTIONS" | tr ' ' '\n' | grep -i -q -F -x "@${team}"; then
       TEAM_MENTIONS="${TEAM_MENTIONS:+${TEAM_MENTIONS} }@${team}"
     fi
   done
@@ -372,34 +413,41 @@ copy_redacted_gh_args() {
 }
 
 # Handle assignment (limit 10 for GitHub). Applied on create and reuse.
+# On reuse the limit is the issue's total: existing assignees keep their
+# slots, only new candidates fill what remains, skipped ones are reported.
 CLEAN_ASSIGNEES=""
-if [ -n "$ASSIGNEES" ]; then
+if [ -n "$MATCHED_NUM" ]; then
+  EXISTING_COUNT=0
+  if [ -n "$MATCHED_ASSIGNEES" ]; then
+    EXISTING_COUNT=$(echo "$MATCHED_ASSIGNEES" | tr ',' '\n' | grep -c .)
+  fi
+  SLOTS=$((10 - EXISTING_COUNT))
+  [ "$SLOTS" -lt 0 ] && SLOTS=0
+  SKIPPED_ASSIGNEES=""
+  if [ -n "$ASSIGNEES" ]; then
+    IFS=',' read -r -a CANDIDATES <<< "$ASSIGNEES" || true
+    for candidate in "${CANDIDATES[@]}"; do
+      [ -z "$candidate" ] && continue
+      if [ -n "$MATCHED_ASSIGNEES" ] && echo "$MATCHED_ASSIGNEES" | tr ',' '\n' | grep -i -q -F -x "$candidate"; then
+        continue
+      fi
+      if [ "$SLOTS" -gt 0 ]; then
+        CLEAN_ASSIGNEES="${CLEAN_ASSIGNEES:+${CLEAN_ASSIGNEES},}${candidate}"
+        SLOTS=$((SLOTS - 1))
+      else
+        SKIPPED_ASSIGNEES="${SKIPPED_ASSIGNEES:+${SKIPPED_ASSIGNEES},}${candidate}"
+      fi
+    done
+  fi
+  if [ -n "$SKIPPED_ASSIGNEES" ]; then
+    echo "::warning ::workflow-notifier: assignees not added to issue #${MATCHED_NUM} (10-assignee limit, ${EXISTING_COUNT} already assigned): ${SKIPPED_ASSIGNEES}"
+  fi
+elif [ -n "$ASSIGNEES" ]; then
   CLEAN_ASSIGNEES=$(echo "$ASSIGNEES" | cut -d',' -f1-10)
 fi
 
-# 5. Reuse one open issue with this exact title, or create one.
-# ponytail: title match scans at most 100 open issues (gh list order, first exact hit).
-# Two overlapping runs can both miss and both create. No lock.
-MATCHED_NUM=""
+# 5. Comment on the reused issue found above, or create one.
 ISSUE_ACTION="created"
-if [ -n "${INPUT_TOKEN:-}" ]; then
-  REPO="${GITHUB_REPOSITORY:?Missing GITHUB_REPOSITORY}"
-  LIST_OUT="$(GH_TOKEN="${INPUT_TOKEN}" gh issue list \
-    --repo "$REPO" \
-    --state open \
-    --limit 100 \
-    --json number,title \
-    --jq '.[] | [.number, .title] | @tsv')"
-  while IFS=$'\t' read -r num title; do
-    [ -z "$num" ] && continue
-    [ "$title" = "$INPUT_TITLE" ] || continue
-    MATCHED_NUM="$num"
-    break
-  done <<< "$LIST_OUT"
-elif [ "${INPUT_DRY_RUN:-}" != "true" ]; then
-  echo "Missing required token (INPUT_TOKEN)" >&2
-  exit 1
-fi
 
 if [ -n "$MATCHED_NUM" ]; then
   ISSUE_ACTION="commented"
@@ -416,11 +464,12 @@ if [ -n "$MATCHED_NUM" ]; then
     ISSUE_NUM="0"
     ISSUE_URL="${GITHUB_SERVER_URL:-https://github.com}/${REPO}/issues/dry-run"
   else
-    log_debug "Executing gh CLI to comment on issue #${MATCHED_NUM}"
-    GH_TOKEN="${INPUT_TOKEN}" gh "${GH_ARGS[@]}"
     if [ -n "$CLEAN_ASSIGNEES" ]; then
+      log_debug "Adding assignees to issue #${MATCHED_NUM}: ${CLEAN_ASSIGNEES}"
       GH_TOKEN="${INPUT_TOKEN}" gh issue edit "$MATCHED_NUM" --repo "$REPO" --add-assignee "$CLEAN_ASSIGNEES"
     fi
+    log_debug "Executing gh CLI to comment on issue #${MATCHED_NUM}"
+    GH_TOKEN="${INPUT_TOKEN}" gh "${GH_ARGS[@]}"
   fi
 else
   log_debug "Creating issue: $INPUT_TITLE"
