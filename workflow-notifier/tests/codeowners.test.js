@@ -168,3 +168,12 @@ test('[] character ranges are not supported and never pretend to be', () => {
   assert.strictEqual(ownersFor(r, 'file1.txt'), null);
   assert.deepStrictEqual(ownersFor(r, 'file[0-9].txt'), ['@r']);
 });
+
+test('malformed team handles are dropped, never recipients', () => {
+  const s = select('* @bcgov/ @/team @org/team/extra @org/prod.ops @alice\n', 'all');
+  assert.deepStrictEqual(s.teams, ['org/prod.ops']);
+  assert.deepStrictEqual(s.users, ['alice']);
+  assert.strictEqual(s.emails, 0);
+  const only = select('* @bcgov/\n', 'all');
+  assert.deepStrictEqual(only, { users: [], teams: [], emails: 0 });
+});

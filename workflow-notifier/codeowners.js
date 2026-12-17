@@ -5,8 +5,9 @@
  * Follows GitHub's rules: the last matching pattern wins, `#` starts a
  * comment (also mid-line), patterns use gitignore-style globs without `!`
  * or `[]`. Team owners (`@org/team`) and email owners are returned
- * separately so the caller can skip them; only `@user` handles become
- * assignees.
+ * separately: only `@user` handles become assignees, teams are
+ * @-mentioned. Malformed handles (e.g. `@org/`) are dropped, never
+ * counted as recipients.
  *
  * CLI: node codeowners.js <codeowners-file> <all|paths>
  *   `paths` reads newline-separated repo paths from stdin.
@@ -110,9 +111,11 @@ function classify(owners) {
     const key = o.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    if (o.startsWith('@') && o.includes('/')) teams.push(o.slice(1));
+    // Same team syntax as shared/inputs.js parseUsers: @org/team, team
+    // slugs also allow `_` and `.`
+    if (/^@[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(o)) teams.push(o.slice(1));
     else if (/^@[A-Za-z0-9][A-Za-z0-9-]*$/.test(o)) users.push(o.slice(1));
-    else if (o.includes('@')) emails++;
+    else if (/^[^@\s]+@[^@\s]+$/.test(o)) emails++;
   }
   return { users, teams, emails };
 }

@@ -136,6 +136,16 @@ if [ "${1:-}" = "issue" ] && [ "${2:-}" = "comment" ]; then
   exit 0
 fi
 
+if [ "${1:-}" = "issue" ] && [ "${2:-}" = "edit" ]; then
+  printf '%s\n' "$@" > "${TMP_DIR}/gh_edit_args"
+  if [ -n "${MOCK_EDIT_FAIL:-}" ]; then
+    echo "mock-gh: edit failed" >&2
+    exit 1
+  fi
+  echo "https://github.com/${GITHUB_REPOSITORY:-bcgov/actions}/issues/${3:-0}"
+  exit 0
+fi
+
 if [ "${1:-}" = "issue" ] && [ "${2:-}" = "create" ]; then
   body=""
   prev=""
@@ -218,7 +228,8 @@ run_action() {
     "${TMP_DIR}/gh_create_args" \
     "${TMP_DIR}/gh_create_body" \
     "${TMP_DIR}/gh_comment_args" \
-    "${TMP_DIR}/gh_comment_body"
+    "${TMP_DIR}/gh_comment_body" \
+    "${TMP_DIR}/gh_edit_args"
 
   (
     cd "$workdir"
@@ -767,7 +778,8 @@ test_comment_on_exact_title() {
   comment_args="$(cat "${TMP_DIR}/gh_comment_args")"
 
   assert_contains "$out" "Issue:     #40" "comment path returns the first exact title match"
-  assert_eq "$body" "$(run_line 456)" "comment body is the run line"
+  assert_eq "$body" "$(run_line 456)"$'\n\ncc @alice @bob' "comment body is the run line plus codeowners cc (fallback reuse)"
+  assert_contains "$(cat "${TMP_DIR}/gh_edit_args")" $'--add-assignee\ncharlie,alice,bob' "comment path adds author and codeowners as assignees" 
   assert_not_contains "$comment_args" "--assignee" "comment does not assign"
   assert_not_contains "$comment_args" "--label" "comment does not set labels"
   assert_file_absent "${TMP_DIR}/gh_create_body" "comment does not create another issue"
@@ -838,7 +850,8 @@ test_match_all_default() {
   assert_contains "$out" "Assignees: app1,app2,wf1" "all (default) unions every user handle"
   assert_not_contains "$out" "ghost" "mid-line comment owner is ignored"
   assert_not_contains "$out" "Assignees: app1,app2,wf1,bcgov" "team org is never an assignee"
-  assert_contains "$out" "CODEOWNERS teams skipped (teams cannot be assigned): @bcgov/devops" "team owner skipped with log"
+  assert_contains "$out" "CODEOWNERS teams mentioned (teams cannot be assigned): @bcgov/devops" "team owner mentioned with log"
+  assert_contains "$out" "Mentions:  @bcgov/devops" "codeowners team in mentions summary"
   assert_contains "$out" "CODEOWNERS email owners ignored: 1" "email owner ignored with log"
   assert_contains "$(cat "${TMP_DIR}/summary.md")" "CODEOWNERS: .github/CODEOWNERS, mode=all" "step summary names file and mode"
   rm -f "${TMP_DIR}/summary.md"
@@ -960,6 +973,7 @@ test_team_only_codeowners() {
   out=$(run_action "$dir" INPUT_TITLE="Teams" INPUT_DRY_RUN="true" INPUT_NOTIFY_AUTHOR="false")
   assert_eq "$(tail -n1 <<< "$out" | xargs)" "Assignees:" "team-only CODEOWNERS assigns nobody"
   assert_not_contains "$out" "--assignee" "no assignee flag for team-only CODEOWNERS"
+  assert_contains "$out" "Mentions:  @bcgov/team-a" "team-only CODEOWNERS mentions the team"
 }
 
 test_node_matcher() {
@@ -1083,8 +1097,9 @@ test_notify_users_comment_mentions_teams() {
   local body comment_args
   body="$(cat "${TMP_DIR}/gh_comment_body")"
   comment_args="$(cat "${TMP_DIR}/gh_comment_args")"
-  assert_eq "$body" "$(run_line 654)"$'\n\ncc @bcgov/team-a' "notify_users: comment on reuse mentions teams"
+  assert_eq "$body" "$(run_line 654)"$'\n\ncc @alice @bob @bcgov/team-a' "notify_users: comment on reuse mentions teams and codeowners (fallback reuse)"
   assert_not_contains "$comment_args" "--assignee" "notify_users: comment does not assign"
+  assert_contains "$(cat "${TMP_DIR}/gh_edit_args")" $'--add-assignee\ncharlie,dana,alice,bob' "reuse: current assignees added to reused issue"
   reset_issue_fixtures
 }
 
@@ -1115,7 +1130,7 @@ test_api_fallback_search_order() {
       GITHUB_SHA="abc123")
     assert_contains "$out" "CODEOWNERS: ${path}, mode=all" "api fallback: finds ${path}"
     assert_contains "$out" "Assignees: api-alice" "api fallback: assigns users from ${path}"
-    assert_contains "$out" "CODEOWNERS teams skipped" "api fallback: logs skipped teams from ${path}"
+    assert_contains "$out" "CODEOWNERS teams mentioned" "api fallback: logs mentioned teams from ${path}"
   done
 
   rc=0
@@ -1148,7 +1163,170 @@ test_api_fallback_search_order() {
   assert_contains "$out" "::error::No names returned from codeowners" "api fallback: prints exact missing error"
 }
 
+test_codeowners_reuse_mentions_and_assigns() {
+  reset_issue_fixtures
+  printf '%s\n' $'42\tCodeowners reuse' > "${TMP_DIR}/mock_open_issues"
+  local out
+  out=$(run_action "$MATCH_FIXTURE" \
+    INPUT_TITLE="Codeowners reuse" \
+    INPUT_TOKEN="test-token" \
+    INPUT_DRY_RUN="false" \
+    INPUT_NOTIFY_AUTHOR="false" \
+    INPUT_NOTIFY_CODEOWNERS="always" \
+    GITHUB_REPOSITORY="bcgov/actions" \
+    GITHUB_SERVER_URL="https://github.com" \
+    GITHUB_RUN_ID="777")
+  local body
+  body="$(cat "${TMP_DIR}/gh_comment_body")"
+  assert_eq "$body" "$(run_line 777)"$'\n\ncc @app1 @app2 @wf1 @bcgov/devops' "reuse: comment mentions codeowners users and teams"
+  assert_contains "$(cat "${TMP_DIR}/gh_edit_args")" $'--add-assignee\napp1,app2,wf1' "reuse: codeowners users added as assignees"
+  reset_issue_fixtures
+}
+
+test_fallback_reuse_renotifies_codeowners() {
+  reset_issue_fixtures
+  printf '%s\n' $'43\tFallback reuse' > "${TMP_DIR}/mock_open_issues"
+  local out body
+  out=$(run_action "$MATCH_FIXTURE" \
+    INPUT_TITLE="Fallback reuse" \
+    INPUT_TOKEN="dummy-token" \
+    INPUT_DRY_RUN="false" \
+    INPUT_NOTIFY_USERS="dana" \
+    GITHUB_REPOSITORY="bcgov/actions" \
+    GITHUB_SERVER_URL="https://github.com" \
+    GITHUB_RUN_ID="888" \
+    GITHUB_TRIGGERING_ACTOR="charlie")
+  body="$(cat "${TMP_DIR}/gh_comment_body")"
+  assert_eq "$body" "$(run_line 888)"$'\n\ncc @app1 @app2 @wf1 @bcgov/devops' "fallback reuse: comment mentions codeowners despite author resolved"
+  assert_contains "$(cat "${TMP_DIR}/gh_edit_args")" $'--add-assignee\ncharlie,dana,app1,app2,wf1' "fallback reuse: author, notify_users and codeowners added as assignees"
+  reset_issue_fixtures
+}
+
+test_fallback_reuse_fetches_codeowners_via_api() {
+  reset_issue_fixtures
+  printf '%s\n' $'44\tFallback reuse API' > "${TMP_DIR}/mock_open_issues"
+  local dir="${TMP_DIR}/reuse_api_empty"
+  mkdir -p "$dir"
+  local out body
+  out=$(run_action "$dir" \
+    INPUT_TITLE="Fallback reuse API" \
+    INPUT_TOKEN="dummy-token" \
+    INPUT_DRY_RUN="false" \
+    MOCK_CODEOWNERS_API_PATH="CODEOWNERS" \
+    MOCK_CODEOWNERS_API_BODY="* @api-alice @bcgov/team-x" \
+    GITHUB_REPOSITORY="bcgov/actions" \
+    GITHUB_SHA="abc123" \
+    GITHUB_SERVER_URL="https://github.com" \
+    GITHUB_RUN_ID="889" \
+    GITHUB_TRIGGERING_ACTOR="charlie")
+  body="$(cat "${TMP_DIR}/gh_comment_body")"
+  assert_eq "$body" "$(run_line 889)"$'\n\ncc @api-alice @bcgov/team-x' "fallback reuse: API codeowners mentioned despite author resolved"
+  assert_contains "$(cat "${TMP_DIR}/gh_edit_args")" $'--add-assignee\ncharlie,api-alice' "fallback reuse: API codeowners user added as assignee"
+  reset_issue_fixtures
+}
+
+test_fallback_reuse_without_codeowners_warns_and_comments() {
+  reset_issue_fixtures
+  printf '%s\n' $'45\tFallback reuse none' > "${TMP_DIR}/mock_open_issues"
+  local dir="${TMP_DIR}/reuse_none_empty"
+  mkdir -p "$dir"
+  local out rc=0
+  out=$(run_action "$dir" \
+    INPUT_TITLE="Fallback reuse none" \
+    INPUT_TOKEN="dummy-token" \
+    INPUT_DRY_RUN="false" \
+    INPUT_NOTIFY_USERS="dana" \
+    MOCK_CODEOWNERS_API_PATH="nonexistent" \
+    GITHUB_REPOSITORY="bcgov/actions" \
+    GITHUB_SHA="abc123" \
+    GITHUB_SERVER_URL="https://github.com" \
+    GITHUB_RUN_ID="890" \
+    GITHUB_TRIGGERING_ACTOR="charlie") || rc=$?
+  assert_eq "$rc" "0" "fallback reuse without codeowners: still succeeds"
+  assert_contains "$out" "owners not re-notified on reuse of issue #45" "fallback reuse without codeowners: warns owners not re-notified"
+  assert_contains "$(cat "${TMP_DIR}/gh_edit_args")" $'--add-assignee\ncharlie,dana' "fallback reuse without codeowners: author and notify_users still added"
+  reset_issue_fixtures
+}
+
+test_reuse_assignees_fill_remaining_slots_only() {
+  reset_issue_fixtures
+  printf '%s\n' $'46\tReuse cap\te1,e2,e3,e4,e5,e6,e7,e8,e9' > "${TMP_DIR}/mock_open_issues"
+  local out
+  out=$(run_action "$MATCH_FIXTURE" \
+    INPUT_TITLE="Reuse cap" \
+    INPUT_TOKEN="dummy-token" \
+    INPUT_DRY_RUN="false" \
+    INPUT_NOTIFY_USERS="dana,erin" \
+    GITHUB_REPOSITORY="bcgov/actions" \
+    GITHUB_SERVER_URL="https://github.com" \
+    GITHUB_RUN_ID="891" \
+    GITHUB_TRIGGERING_ACTOR="charlie")
+  assert_contains "$(cat "${TMP_DIR}/gh_edit_args")" $'--add-assignee\ncharlie' "reuse cap: only the one free slot is filled"
+  assert_not_contains "$(cat "${TMP_DIR}/gh_edit_args")" "dana" "reuse cap: candidates past the total limit are not added"
+  assert_contains "$out" "assignees not added to issue #46 (10-assignee limit, 9 already assigned): dana,erin,app1,app2,wf1" "reuse cap: skipped candidates are reported"
+  reset_issue_fixtures
+}
+
+test_reuse_edit_failure_posts_no_comment() {
+  reset_issue_fixtures
+  printf '%s\n' $'47\tReuse edit fail' > "${TMP_DIR}/mock_open_issues"
+  local out rc=0
+  out=$(run_action "$MATCH_FIXTURE" \
+    INPUT_TITLE="Reuse edit fail" \
+    INPUT_TOKEN="dummy-token" \
+    INPUT_DRY_RUN="false" \
+    MOCK_EDIT_FAIL="1" \
+    GITHUB_REPOSITORY="bcgov/actions" \
+    GITHUB_SERVER_URL="https://github.com" \
+    GITHUB_RUN_ID="892" \
+    GITHUB_TRIGGERING_ACTOR="charlie" 2>&1) || rc=$?
+  assert_eq "$rc" "1" "reuse edit failure: job fails loud"
+  assert_eq "$([ -f "${TMP_DIR}/gh_comment_body" ] && echo yes || echo no)" "no" "reuse edit failure: no comment posted before the failure"
+  reset_issue_fixtures
+}
+
+test_team_slug_dot_is_not_a_regex() {
+  local dir="${TMP_DIR}/team_dot"
+  mkdir -p "$dir"
+  echo "* @org/prod.ops" > "${dir}/CODEOWNERS"
+  local out
+  out=$(run_action "$dir" \
+    INPUT_TITLE="Team dot" \
+    INPUT_DRY_RUN="true" \
+    INPUT_NOTIFY_AUTHOR="false" \
+    INPUT_NOTIFY_CODEOWNERS="always" \
+    INPUT_NOTIFY_USERS="@org/prod-ops")
+  assert_contains "$out" "Mentions:  @org/prod-ops @org/prod.ops" "team dedupe compares fixed strings, dot slug kept"
+}
+
+test_api_malformed_team_only_fails() {
+  local dir="${TMP_DIR}/api_malformed"
+  mkdir -p "$dir"
+  local out rc=0
+  out=$(run_action "$dir" \
+    INPUT_TITLE="API malformed team" \
+    INPUT_TOKEN="dummy-token" \
+    INPUT_DRY_RUN="true" \
+    INPUT_NOTIFY_AUTHOR="false" \
+    INPUT_NOTIFY_CODEOWNERS="always" \
+    MOCK_CODEOWNERS_API_PATH="CODEOWNERS" \
+    MOCK_CODEOWNERS_API_BODY="* @bcgov/" \
+    GITHUB_REPOSITORY="bcgov/actions" \
+    GITHUB_SHA="abc123" 2>&1) || rc=$?
+  assert_eq "$rc" "1" "api malformed team-only: exits 1"
+  assert_contains "$out" "::error::No names returned from codeowners" "api malformed team-only: not counted as a recipient"
+}
+
+
 test_notify_users_rejects_bad_entries
+test_codeowners_reuse_mentions_and_assigns
+test_fallback_reuse_renotifies_codeowners
+test_fallback_reuse_fetches_codeowners_via_api
+test_fallback_reuse_without_codeowners_warns_and_comments
+test_reuse_assignees_fill_remaining_slots_only
+test_reuse_edit_failure_posts_no_comment
+test_team_slug_dot_is_not_a_regex
+test_api_malformed_team_only_fails
 test_notify_users_users_and_teams
 test_notify_users_fallback_with_author_skips_codeowners
 test_notify_users_never_needs_no_codeowners
