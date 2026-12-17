@@ -248,7 +248,7 @@ fetch_codeowners() {
 # Fetch only when CODEOWNERS is required (always, or fallback with no author/merger)
 if [ -z "$CODEOWNERS_PATH" ] && [ "$INCLUDE_CODEOWNERS" == "true" ]; then
   fetch_codeowners || true
-  if [ -z "$CODEOWNERS_HANDLES" ]; then
+  if [ -z "$CODEOWNERS_HANDLES" ] && [ -z "$CODEOWNERS_TEAMS" ]; then
     echo "::error::No names returned from codeowners"
     exit 1
   fi
@@ -265,7 +265,11 @@ if [ -n "$CODEOWNERS_PATH" ]; then
     CO_LINES+=("CODEOWNERS users selected: none")
   fi
   if [ -n "$CODEOWNERS_TEAMS" ]; then
-    CO_LINES+=("CODEOWNERS teams skipped (teams cannot be assigned): @${CODEOWNERS_TEAMS//,/ @}")
+    if [ "$INCLUDE_CODEOWNERS" == "true" ]; then
+      CO_LINES+=("CODEOWNERS teams mentioned (teams cannot be assigned): @${CODEOWNERS_TEAMS//,/ @}")
+    else
+      CO_LINES+=("CODEOWNERS teams not included (notify_codeowners=${NOTIFY_CODEOWNERS_MODE}): @${CODEOWNERS_TEAMS//,/ @}")
+    fi
   fi
   if [ "${CODEOWNERS_EMAILS:-0}" != "0" ]; then
     CO_LINES+=("CODEOWNERS email owners ignored: ${CODEOWNERS_EMAILS}")
@@ -323,6 +327,17 @@ if [ "$INCLUDE_CODEOWNERS" == "true" ] && [ -n "$CODEOWNERS_HANDLES" ]; then
   done
 fi
 
+# CODEOWNERS teams cannot be assigned; @-mention them like notify_users teams
+if [ "$INCLUDE_CODEOWNERS" == "true" ] && [ -n "$CODEOWNERS_TEAMS" ]; then
+  IFS=',' read -r -a CO_TEAMS_ARRAY <<< "$CODEOWNERS_TEAMS" || true
+  for team in "${CO_TEAMS_ARRAY[@]}"; do
+    [ -z "$team" ] && continue
+    if ! printf '%s' "$TEAM_MENTIONS" | tr ' ' '\n' | grep -i -q -x "@${team}"; then
+      TEAM_MENTIONS="${TEAM_MENTIONS:+${TEAM_MENTIONS} }@${team}"
+    fi
+  done
+fi
+
 # 4. Build the Issue Body
 FINAL_BODY="${INPUT_BODY:-"Workflow failure detected at $(date)."}"
 RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-local/repo}/actions/runs/${GITHUB_RUN_ID:-0}"
@@ -335,7 +350,13 @@ if [ -n "$TRIGGER_NOTE" ]; then
 fi
 if [ -n "$TEAM_MENTIONS" ]; then
   printf -v FINAL_BODY "%s\n\ncc %s" "$FINAL_BODY" "$TEAM_MENTIONS"
-  printf -v COMMENT_BODY "%s\n\ncc %s" "$COMMENT_BODY" "$TEAM_MENTIONS"
+fi
+COMMENT_CC="$TEAM_MENTIONS"
+if [ "$INCLUDE_CODEOWNERS" == "true" ] && [ -n "$CODEOWNERS_HANDLES" ]; then
+  COMMENT_CC="@${CODEOWNERS_HANDLES//,/ @}${COMMENT_CC:+ ${COMMENT_CC}}"
+fi
+if [ -n "$COMMENT_CC" ]; then
+  printf -v COMMENT_BODY "%s\n\ncc %s" "$COMMENT_BODY" "$COMMENT_CC"
 fi
 printf -v FINAL_BODY "%s\n\n[View Workflow Run](%s)" "$FINAL_BODY" "$RUN_URL"
 log_debug "Issue body: ${FINAL_BODY}"
@@ -350,7 +371,7 @@ copy_redacted_gh_args() {
   done
 }
 
-# Handle assignment (limit 10 for GitHub). Applied on create only.
+# Handle assignment (limit 10 for GitHub). Applied on create and reuse.
 CLEAN_ASSIGNEES=""
 if [ -n "$ASSIGNEES" ]; then
   CLEAN_ASSIGNEES=$(echo "$ASSIGNEES" | cut -d',' -f1-10)
@@ -389,11 +410,17 @@ if [ -n "$MATCHED_NUM" ]; then
   log_debug "Constructed gh arguments: gh ${REDACTED_GH_ARGS[*]}"
   if [ "${INPUT_DRY_RUN:-}" = "true" ]; then
     echo "::notice ::[DRY RUN] Would comment on issue: gh ${REDACTED_GH_ARGS[*]}"
+    if [ -n "$CLEAN_ASSIGNEES" ]; then
+      echo "::notice ::[DRY RUN] Would add assignees to issue #${MATCHED_NUM}: ${CLEAN_ASSIGNEES}"
+    fi
     ISSUE_NUM="0"
     ISSUE_URL="${GITHUB_SERVER_URL:-https://github.com}/${REPO}/issues/dry-run"
   else
     log_debug "Executing gh CLI to comment on issue #${MATCHED_NUM}"
     GH_TOKEN="${INPUT_TOKEN}" gh "${GH_ARGS[@]}"
+    if [ -n "$CLEAN_ASSIGNEES" ]; then
+      GH_TOKEN="${INPUT_TOKEN}" gh issue edit "$MATCHED_NUM" --repo "$REPO" --add-assignee "$CLEAN_ASSIGNEES"
+    fi
   fi
 else
   log_debug "Creating issue: $INPUT_TITLE"

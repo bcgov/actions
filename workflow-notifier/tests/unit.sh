@@ -136,6 +136,12 @@ if [ "${1:-}" = "issue" ] && [ "${2:-}" = "comment" ]; then
   exit 0
 fi
 
+if [ "${1:-}" = "issue" ] && [ "${2:-}" = "edit" ]; then
+  printf '%s\n' "$@" > "${TMP_DIR}/gh_edit_args"
+  echo "https://github.com/${GITHUB_REPOSITORY:-bcgov/actions}/issues/${3:-0}"
+  exit 0
+fi
+
 if [ "${1:-}" = "issue" ] && [ "${2:-}" = "create" ]; then
   body=""
   prev=""
@@ -218,7 +224,8 @@ run_action() {
     "${TMP_DIR}/gh_create_args" \
     "${TMP_DIR}/gh_create_body" \
     "${TMP_DIR}/gh_comment_args" \
-    "${TMP_DIR}/gh_comment_body"
+    "${TMP_DIR}/gh_comment_body" \
+    "${TMP_DIR}/gh_edit_args"
 
   (
     cd "$workdir"
@@ -838,7 +845,8 @@ test_match_all_default() {
   assert_contains "$out" "Assignees: app1,app2,wf1" "all (default) unions every user handle"
   assert_not_contains "$out" "ghost" "mid-line comment owner is ignored"
   assert_not_contains "$out" "Assignees: app1,app2,wf1,bcgov" "team org is never an assignee"
-  assert_contains "$out" "CODEOWNERS teams skipped (teams cannot be assigned): @bcgov/devops" "team owner skipped with log"
+  assert_contains "$out" "CODEOWNERS teams mentioned (teams cannot be assigned): @bcgov/devops" "team owner mentioned with log"
+  assert_contains "$out" "Mentions:  @bcgov/devops" "codeowners team in mentions summary"
   assert_contains "$out" "CODEOWNERS email owners ignored: 1" "email owner ignored with log"
   assert_contains "$(cat "${TMP_DIR}/summary.md")" "CODEOWNERS: .github/CODEOWNERS, mode=all" "step summary names file and mode"
   rm -f "${TMP_DIR}/summary.md"
@@ -960,6 +968,7 @@ test_team_only_codeowners() {
   out=$(run_action "$dir" INPUT_TITLE="Teams" INPUT_DRY_RUN="true" INPUT_NOTIFY_AUTHOR="false")
   assert_eq "$(tail -n1 <<< "$out" | xargs)" "Assignees:" "team-only CODEOWNERS assigns nobody"
   assert_not_contains "$out" "--assignee" "no assignee flag for team-only CODEOWNERS"
+  assert_contains "$out" "Mentions:  @bcgov/team-a" "team-only CODEOWNERS mentions the team"
 }
 
 test_node_matcher() {
@@ -1085,6 +1094,7 @@ test_notify_users_comment_mentions_teams() {
   comment_args="$(cat "${TMP_DIR}/gh_comment_args")"
   assert_eq "$body" "$(run_line 654)"$'\n\ncc @bcgov/team-a' "notify_users: comment on reuse mentions teams"
   assert_not_contains "$comment_args" "--assignee" "notify_users: comment does not assign"
+  assert_contains "$(cat "${TMP_DIR}/gh_edit_args")" $'--add-assignee\ncharlie,dana' "reuse: current assignees added to reused issue"
   reset_issue_fixtures
 }
 
@@ -1115,7 +1125,7 @@ test_api_fallback_search_order() {
       GITHUB_SHA="abc123")
     assert_contains "$out" "CODEOWNERS: ${path}, mode=all" "api fallback: finds ${path}"
     assert_contains "$out" "Assignees: api-alice" "api fallback: assigns users from ${path}"
-    assert_contains "$out" "CODEOWNERS teams skipped" "api fallback: logs skipped teams from ${path}"
+    assert_contains "$out" "CODEOWNERS teams mentioned" "api fallback: logs mentioned teams from ${path}"
   done
 
   rc=0
@@ -1148,7 +1158,28 @@ test_api_fallback_search_order() {
   assert_contains "$out" "::error::No names returned from codeowners" "api fallback: prints exact missing error"
 }
 
+test_codeowners_reuse_mentions_and_assigns() {
+  reset_issue_fixtures
+  printf '%s\n' $'42\tCodeowners reuse' > "${TMP_DIR}/mock_open_issues"
+  local out
+  out=$(run_action "$MATCH_FIXTURE" \
+    INPUT_TITLE="Codeowners reuse" \
+    INPUT_TOKEN="test-token" \
+    INPUT_DRY_RUN="false" \
+    INPUT_NOTIFY_AUTHOR="false" \
+    INPUT_NOTIFY_CODEOWNERS="always" \
+    GITHUB_REPOSITORY="bcgov/actions" \
+    GITHUB_SERVER_URL="https://github.com" \
+    GITHUB_RUN_ID="777")
+  local body
+  body="$(cat "${TMP_DIR}/gh_comment_body")"
+  assert_eq "$body" "$(run_line 777)"$'\n\ncc @app1 @app2 @wf1 @bcgov/devops' "reuse: comment mentions codeowners users and teams"
+  assert_contains "$(cat "${TMP_DIR}/gh_edit_args")" $'--add-assignee\napp1,app2,wf1' "reuse: codeowners users added as assignees"
+  reset_issue_fixtures
+}
+
 test_notify_users_rejects_bad_entries
+test_codeowners_reuse_mentions_and_assigns
 test_notify_users_users_and_teams
 test_notify_users_fallback_with_author_skips_codeowners
 test_notify_users_never_needs_no_codeowners
