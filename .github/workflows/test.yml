@@ -131,6 +131,7 @@ jobs:
           context: builder/tests
           file: builder/tests/Dockerfile
           tags: ${{ github.event.number }}-basic
+          strict: "true"
 
       - if: steps.build.outputs.triggered != 'false'
         env:

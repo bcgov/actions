@@ -128,6 +128,11 @@ Only GitHub Container Registry (`ghcr.io`) is supported.
     # Defaults to the default branch, usually `main`
     base: main  # Optional; default is the PR base branch, or HEAD^ on push
 
+    # Fail the step if SBOM generation/upload or attestation fails or is skipped
+    # Applies to triggered, pushable builds (not fallback retags or read-only fork PRs)
+    # Optional, defaults to false (failures emit annotations and job-summary alerts)
+    # strict: "true"
+
     # Specify token (GH or PAT), instead of inheriting one from the calling workflow
     token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -271,6 +276,8 @@ A Mac pulls `ghcr.io/<organization>/<repository>/backend-arm64:<pull request num
 
 This action provides two key security features: Container Attestations and Software Bill of Materials (SBOM) generation. Additionally, it leverages the `docker/metadata-action` for best-practice container image tagging and labeling.
 
+> **Important:** A green `builder` run does **not** by itself guarantee that an SBOM artifact was uploaded or that a build-provenance attestation succeeded unless `strict: "true"` is set. `strict: "true"` applies to triggered, pushable builds (not fallback retags or read-only fork PRs). With the default `strict: "false"`, missing/failed SBOMs or attestations stay non-blocking and emit distinct annotations (`[builder:sbom-missing]`, `[builder:sbom-upload-failed]`, `[builder:attestation-skipped]`, `[builder:attestation-failed]`) plus a job-summary alert.
+
 ## Container Metadata and Labeling
 
 This action uses the [`docker/metadata-action`](https://github.com/docker/metadata-action) to automatically generate OCI-compliant labels and annotations for container images. This ensures that images are tagged and labeled following [Open Container Initiative (OCI) specifications](https://specs.opencontainers.org/image-spec/annotations/) and Docker best practices.
@@ -321,12 +328,13 @@ docker inspect ghcr.io/org/repo/package:tag | jq '.[0].Config.Labels'
 Attestations require the following permissions:
 ```yaml
 permissions:
+  contents: read
   packages: write      # Required for pushing images
   id-token: write      # Required for OIDC token generation
   attestations: write  # Required for creating attestations
 ```
 
-If these permissions are not granted, the action will still build and push images but skip the attestation step.
+If these permissions are not granted, the action will still build and push images by default (`strict: "false"`), skip attestation, emit `[builder:attestation-skipped]`, and print the required `permissions:` block in the job summary. Set `strict: "true"` to fail the step instead.
 
 ## Software Bill of Materials (SBOM)
 

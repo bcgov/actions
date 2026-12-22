@@ -63,6 +63,14 @@ inputs:
       Example: |
         MY_SECRET=secret_value
         ANOTHER_SECRET=another_value
+  strict:
+    description: |
+      If true, fail the step when SBOM generation/upload or build-provenance
+      attestation fails or is skipped (e.g. missing permissions). Default false
+      keeps existing consumers non-blocking while emitting distinct annotations
+      and step-summary entries.
+    required: false
+    default: "false"
 outputs:
   digest:
     description: "Immutable digest of the image (resolved from fallback or built fresh)"
@@ -94,6 +102,8 @@ runs:
         INPUT_PACKAGE: ${{ inputs.package }}
         INPUT_ARCHITECTURE: ${{ inputs.architecture }}
         INPUT_TAGS: ${{ inputs.tags }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        SHARED_INPUTS: ${{ github.action_path }}/../shared/inputs.js
         EVENT_NAME: ${{ github.event_name }}
         GH_REPOSITORY: ${{ github.repository }}
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
@@ -114,6 +124,9 @@ runs:
         fi
         if ! runner_matches "${INPUT_ARCHITECTURE}" "${RUNNER_ARCH}"; then
           echo "::error::architecture '${INPUT_ARCHITECTURE:-amd64}' does not match this runner (${RUNNER_ARCH}). OpenShift packages are amd64. Use architecture arm64 on ubuntu-24.04-arm to publish a separate package for Mac and Podman."
+          exit 1
+        fi
+        if ! strict="$(node "${SHARED_INPUTS}" bool strict false)"; then
           exit 1
         fi
 
@@ -148,6 +161,7 @@ runs:
         echo "registry=${registry}" >> "$GITHUB_OUTPUT"
         echo "source_sha=${sha}" >> "$GITHUB_OUTPUT"
         echo "can_push=${can_push}" >> "$GITHUB_OUTPUT"
+        echo "strict=${strict}" >> "$GITHUB_OUTPUT"
         {
           echo "tags<<EOF"
           printf '%s\n' "${tags}"
@@ -338,25 +352,50 @@ runs:
 
     - name: Generate SBOM
       id: sbom
-      if: steps.build.outputs.triggered == 'true' && steps.vars.outputs.can_push == 'true'
+      if: steps.build.outputs.triggered == 'true' && steps.vars.outputs.can_push == 'true' && steps.build_and_push.outcome == 'success'
       continue-on-error: true
       shell: bash
+      env:
+        IMAGE: ${{ steps.vars.outputs.registry }}/${{ steps.vars.outputs.image_path }}@${{ steps.build_and_push.outputs.digest }}
+        PUBLISH_PACKAGE: ${{ steps.vars.outputs.publish_package }}
       run: |
         set +e -u
 
-        # Install Syft
-        curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+        PACKAGE_SANITIZED=$(printf '%s' "${PUBLISH_PACKAGE}" | tr '/:' '-' | tr -d ' ')
+        echo "package_sanitized=${PACKAGE_SANITIZED}" >> "$GITHUB_OUTPUT"
 
-        IMAGE="${{ steps.vars.outputs.registry }}/${{ steps.vars.outputs.image_path }}@${{ steps.build_and_push.outputs.digest }}"
-        PACKAGE_SANITIZED=$(echo "${{ steps.vars.outputs.publish_package }}" | tr '/:' '-' | tr -d ' ')
-        echo "package_sanitized=${PACKAGE_SANITIZED}" >> $GITHUB_OUTPUT
+        # Install Syft (download separately so curl errors and exit codes are not swallowed by a pipe)
+        install_err_file=$(mktemp)
+        syft_installer=$(mktemp)
+        curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh -o "$syft_installer" 2>"$install_err_file"
+        install_rc=$?
+        if [ "$install_rc" -eq 0 ]; then
+          sh "$syft_installer" -b /usr/local/bin 2>>"$install_err_file"
+          install_rc=$?
+        fi
+        rm -f "$syft_installer"
+        if [ "$install_rc" -ne 0 ] || ! command -v syft >/dev/null 2>&1; then
+          install_err=$(tr '\r\n' ' ' < "$install_err_file" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | head -c 400)
+          rm -f "$install_err_file"
+          echo "sbom_files_exist=false" >> "$GITHUB_OUTPUT"
+          echo "sbom_status=syft_install_failed" >> "$GITHUB_OUTPUT"
+          echo "sbom_reason=exit ${install_rc}${install_err:+: ${install_err}}" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        rm -f "$install_err_file"
 
-        mkdir -p sboms
+        if ! mkdir -p sboms; then
+          echo "sbom_files_exist=false" >> "$GITHUB_OUTPUT"
+          echo "sbom_status=syft_failed" >> "$GITHUB_OUTPUT"
+          echo "sbom_reason=failed to create sboms directory" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
 
         # Check image accessibility
         if ! docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
-          echo "::warning::Cannot access image $IMAGE. SBOM generation will be skipped."
-          echo "sbom_files_exist=false" >> $GITHUB_OUTPUT
+          echo "sbom_files_exist=false" >> "$GITHUB_OUTPUT"
+          echo "sbom_status=inaccessible" >> "$GITHUB_OUTPUT"
+          echo "sbom_reason=docker manifest inspect failed" >> "$GITHUB_OUTPUT"
           exit 0
         fi
 
@@ -374,37 +413,44 @@ runs:
         stderr=$(cat "$stderr_file")
         rm -f "$stderr_file"
 
-        if [ $exit_code -eq 0 ]; then
+        if [ "$exit_code" -eq 0 ] && [ -s "$CYCLONEDX_FILE" ] && [ -s "$SPDX_FILE" ]; then
           if [ -n "$stderr" ]; then
             echo "::notice::Syft warnings: ${stderr}"
           fi
           echo "✓ SBOMs generated successfully (CycloneDX and SPDX)"
-          echo "sbom_files_exist=true" >> $GITHUB_OUTPUT
-        else
-          error_msg=$(echo "$stderr" | head -c 500)
-          echo "::warning::SBOM generation failed: ${error_msg}"
+          echo "sbom_files_exist=true" >> "$GITHUB_OUTPUT"
+          echo "sbom_status=ok" >> "$GITHUB_OUTPUT"
+          echo "sbom_reason=" >> "$GITHUB_OUTPUT"
+        elif [ "$exit_code" -eq 0 ]; then
           rm -f "$CYCLONEDX_FILE" "$SPDX_FILE"
-          echo "sbom_files_exist=false" >> $GITHUB_OUTPUT
-          echo "::warning::No SBOM files were generated. Workflow will continue without SBOM artifacts."
+          echo "sbom_files_exist=false" >> "$GITHUB_OUTPUT"
+          echo "sbom_status=syft_failed" >> "$GITHUB_OUTPUT"
+          echo "sbom_reason=syft exited 0 but produced missing or empty SBOM files" >> "$GITHUB_OUTPUT"
+        else
+          error_msg=$(printf '%s' "$stderr" | tr '\r\n' ' ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | head -c 400)
+          rm -f "$CYCLONEDX_FILE" "$SPDX_FILE"
+          echo "sbom_files_exist=false" >> "$GITHUB_OUTPUT"
+          echo "sbom_status=syft_failed" >> "$GITHUB_OUTPUT"
+          echo "sbom_reason=exit ${exit_code}${error_msg:+: ${error_msg}}" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Upload SBOMs
+      id: upload_sboms
       uses: actions/upload-artifact@v7
       if: steps.build.outputs.triggered == 'true' && steps.sbom.outputs.sbom_files_exist == 'true'
       continue-on-error: true
       with:
         name: sboms-${{ steps.sbom.outputs.package_sanitized }}-${{ steps.vars.outputs.first_tag }}
         path: sboms/
-        if-no-files-found: warn
+        if-no-files-found: error
 
     - name: Check attestation permissions
       id: attest_check
-      if: steps.build.outputs.triggered == 'true'
+      if: steps.build.outputs.triggered == 'true' && steps.vars.outputs.can_push == 'true' && steps.build_and_push.outcome == 'success'
       shell: bash
       run: |
         if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
           echo "can_attest=false" >> "$GITHUB_OUTPUT"
-          echo "::warning::Attestation skipped. Add permissions: id-token: write, attestations: write"
         else
           echo "can_attest=true" >> "$GITHUB_OUTPUT"
         fi
@@ -412,13 +458,38 @@ runs:
     - name: Attest
       continue-on-error: true
       id: attest
-      if: steps.build.outputs.triggered == 'true' && steps.vars.outputs.can_push == 'true' && steps.attest_check.outputs.can_attest == 'true'
+      if: steps.build.outputs.triggered == 'true' && steps.vars.outputs.can_push == 'true' && steps.build_and_push.outcome == 'success' && steps.attest_check.outputs.can_attest == 'true'
       uses: actions/attest-build-provenance@v4
       with:
         subject-name: ${{ steps.vars.outputs.registry }}/${{ steps.vars.outputs.image_path }}
         subject-digest: ${{ steps.build_and_push.outputs.digest }}
 
-
+    - name: Check SBOM and attestation
+      id: supply_chain
+      if: '!cancelled() && steps.build.outputs.triggered == ''true'' && steps.vars.outputs.can_push == ''true'' && steps.build_and_push.outcome == ''success'''
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        STRICT: ${{ steps.vars.outputs.strict }}
+        SBOM_STATUS: ${{ steps.sbom.outputs.sbom_status }}
+        SBOM_REASON: ${{ steps.sbom.outputs.sbom_reason }}
+        UPLOAD_OUTCOME: ${{ steps.upload_sboms.outcome }}
+        CAN_ATTEST: ${{ steps.attest_check.outputs.can_attest }}
+        ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+        IMAGE: ${{ steps.vars.outputs.registry }}/${{ steps.vars.outputs.image_path }}@${{ steps.build_and_push.outputs.digest }}
+      run: |
+        set -euo pipefail
+        # shellcheck source=context.sh
+        source "${ACTION_PATH}/context.sh"
+        evaluate_supply_chain \
+          "$STRICT" \
+          "$SBOM_STATUS" \
+          "$SBOM_REASON" \
+          "$UPLOAD_OUTCOME" \
+          "$CAN_ATTEST" \
+          "$ATTEST_OUTCOME" \
+          "$IMAGE" \
+          "${GITHUB_STEP_SUMMARY:-}"
 
     - name: Finalize Outputs
       id: final_outputs
@@ -456,11 +527,6 @@ runs:
         if [ "${{ steps.build.outputs.triggered }}" == "true" ]; then
           echo "tags: ${{ steps.tags.outputs.final_tags }}"
           echo "| **tags** | \`${{ steps.tags.outputs.final_tags }}\` |" >> $GITHUB_STEP_SUMMARY
-          if [ "${{ steps.attest.outcome }}" == "failure" ]; then
-            echo "::warning::Attestation failed. Check the 'Attest' step logs for details, and ensure this job has permissions: id-token: write, attestations: write in your workflow 'permissions' block."
-            echo "> [!WARNING]" >> $GITHUB_STEP_SUMMARY
-            echo "> Attestation failed. Check logs for details." >> $GITHUB_STEP_SUMMARY
-          fi
         else
           echo "retagged: ${{ inputs.tag_fallback }} -> ${{ steps.vars.outputs.tags_csv }}"
           echo "| **retagged** | \`${{ inputs.tag_fallback }} -> ${{ steps.vars.outputs.tags_csv }}\` |" >> $GITHUB_STEP_SUMMARY
