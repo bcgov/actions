@@ -103,6 +103,7 @@ runs:
         INPUT_ARCHITECTURE: ${{ inputs.architecture }}
         INPUT_TAGS: ${{ inputs.tags }}
         INPUT_STRICT: ${{ inputs.strict }}
+        SHARED_INPUTS: ${{ github.action_path }}/../shared/inputs.js
         EVENT_NAME: ${{ github.event_name }}
         GH_REPOSITORY: ${{ github.repository }}
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
@@ -125,8 +126,7 @@ runs:
           echo "::error::architecture '${INPUT_ARCHITECTURE:-amd64}' does not match this runner (${RUNNER_ARCH}). OpenShift packages are amd64. Use architecture arm64 on ubuntu-24.04-arm to publish a separate package for Mac and Podman."
           exit 1
         fi
-        if ! strict="$(parse_strict "${INPUT_STRICT:-}")"; then
-          echo "::error::Input 'strict' must be true or false (got '${INPUT_STRICT}')."
+        if ! strict="$(node "${SHARED_INPUTS}" bool strict false)"; then
           exit 1
         fi
 
@@ -364,12 +364,18 @@ runs:
         PACKAGE_SANITIZED=$(printf '%s' "${PUBLISH_PACKAGE}" | tr '/:' '-' | tr -d ' ')
         echo "package_sanitized=${PACKAGE_SANITIZED}" >> "$GITHUB_OUTPUT"
 
-        # Install Syft
+        # Install Syft (download separately so curl errors and exit codes are not swallowed by a pipe)
         install_err_file=$(mktemp)
-        curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin 2>"$install_err_file"
+        syft_installer=$(mktemp)
+        curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh -o "$syft_installer" 2>"$install_err_file"
         install_rc=$?
+        if [ "$install_rc" -eq 0 ]; then
+          sh "$syft_installer" -b /usr/local/bin 2>>"$install_err_file"
+          install_rc=$?
+        fi
+        rm -f "$syft_installer"
         if [ "$install_rc" -ne 0 ] || ! command -v syft >/dev/null 2>&1; then
-          install_err=$(head -c 300 "$install_err_file" | tr '\r\n' ' ')
+          install_err=$(tr '\r\n' ' ' < "$install_err_file" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | head -c 400)
           rm -f "$install_err_file"
           echo "sbom_files_exist=false" >> "$GITHUB_OUTPUT"
           echo "sbom_status=syft_install_failed" >> "$GITHUB_OUTPUT"
@@ -378,7 +384,12 @@ runs:
         fi
         rm -f "$install_err_file"
 
-        mkdir -p sboms
+        if ! mkdir -p sboms; then
+          echo "sbom_files_exist=false" >> "$GITHUB_OUTPUT"
+          echo "sbom_status=syft_failed" >> "$GITHUB_OUTPUT"
+          echo "sbom_reason=failed to create sboms directory" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
 
         # Check image accessibility
         if ! docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
@@ -402,7 +413,7 @@ runs:
         stderr=$(cat "$stderr_file")
         rm -f "$stderr_file"
 
-        if [ "$exit_code" -eq 0 ]; then
+        if [ "$exit_code" -eq 0 ] && [ -s "$CYCLONEDX_FILE" ] && [ -s "$SPDX_FILE" ]; then
           if [ -n "$stderr" ]; then
             echo "::notice::Syft warnings: ${stderr}"
           fi
@@ -410,8 +421,13 @@ runs:
           echo "sbom_files_exist=true" >> "$GITHUB_OUTPUT"
           echo "sbom_status=ok" >> "$GITHUB_OUTPUT"
           echo "sbom_reason=" >> "$GITHUB_OUTPUT"
+        elif [ "$exit_code" -eq 0 ]; then
+          rm -f "$CYCLONEDX_FILE" "$SPDX_FILE"
+          echo "sbom_files_exist=false" >> "$GITHUB_OUTPUT"
+          echo "sbom_status=syft_failed" >> "$GITHUB_OUTPUT"
+          echo "sbom_reason=syft exited 0 but produced missing or empty SBOM files" >> "$GITHUB_OUTPUT"
         else
-          error_msg=$(printf '%s' "$stderr" | tr '\r\n' ' ' | head -c 500)
+          error_msg=$(printf '%s' "$stderr" | tr '\r\n' ' ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | head -c 400)
           rm -f "$CYCLONEDX_FILE" "$SPDX_FILE"
           echo "sbom_files_exist=false" >> "$GITHUB_OUTPUT"
           echo "sbom_status=syft_failed" >> "$GITHUB_OUTPUT"
@@ -426,7 +442,7 @@ runs:
       with:
         name: sboms-${{ steps.sbom.outputs.package_sanitized }}-${{ steps.vars.outputs.first_tag }}
         path: sboms/
-        if-no-files-found: warn
+        if-no-files-found: error
 
     - name: Check attestation permissions
       id: attest_check
@@ -450,7 +466,7 @@ runs:
 
     - name: Check SBOM and attestation
       id: supply_chain
-      if: always() && steps.build.outputs.triggered == 'true' && steps.vars.outputs.can_push == 'true' && steps.build_and_push.outcome == 'success'
+      if: '!cancelled() && steps.build.outputs.triggered == ''true'' && steps.vars.outputs.can_push == ''true'' && steps.build_and_push.outcome == ''success'''
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -474,8 +490,6 @@ runs:
           "$ATTEST_OUTCOME" \
           "$IMAGE" \
           "${GITHUB_STEP_SUMMARY:-}"
-
-
 
     - name: Finalize Outputs
       id: final_outputs

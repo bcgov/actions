@@ -117,10 +117,18 @@ assert_eq "$(runner_matches '' ARM64 && echo yes || echo no)" "no" "empty archit
 assert_eq "$(runner_matches amd64 ARM64 && echo yes || echo no)" "no" "amd64 rejects an ARM runner"
 assert_eq "$(runner_matches arm64 X64 && echo yes || echo no)" "no" "arm64 rejects an Intel runner"
 
-assert_eq "$(parse_strict '')" "false" "parse_strict defaults empty to false"
-assert_eq "$(parse_strict 'false')" "false" "parse_strict accepts false"
-assert_eq "$(parse_strict ' TRUE ')" "true" "parse_strict accepts trimmed uppercase TRUE"
-assert_eq "$(parse_strict 'maybe' >/dev/null && echo ok || echo rejected)" "rejected" "parse_strict rejects invalid values"
+SHARED_INPUTS="${SCRIPT_DIR}/../../shared/inputs.js"
+if command -v node >/dev/null 2>&1; then
+  assert_eq "$(INPUT_STRICT='' node "$SHARED_INPUTS" bool strict false)" "false" "shared strict defaults empty to false"
+  assert_eq "$(INPUT_STRICT='FALSE' node "$SHARED_INPUTS" bool strict false)" "false" "shared strict accepts FALSE"
+  assert_eq "$(INPUT_STRICT=' true ' node "$SHARED_INPUTS" bool strict false)" "true" "shared strict accepts trimmed true"
+  for bad_strict in maybe 1 yes $'true\nfalse'; do
+    assert_eq "$(INPUT_STRICT="$bad_strict" node "$SHARED_INPUTS" bool strict false >/dev/null 2>&1 && echo ok || echo rejected)" \
+      "rejected" "shared strict rejects '${bad_strict//$'\n'/\\n}'"
+  done
+else
+  echo "SKIP  shared/inputs.js checks (node not installed)"
+fi
 
 run_sc() {
   # $1=name $2=strict $3=sbom_status $4=sbom_reason $5=upload $6=can_attest $7=attest $8=expected_rc
@@ -149,6 +157,9 @@ run_sc "inaccessible image (strict)" true inaccessible "docker manifest inspect 
 assert_contains "$SC_OUT" "::error title=builder:sbom-missing::[builder:sbom-missing]" "inaccessible strict errors"
 assert_contains "$SC_SUMMARY" "[!CAUTION]" "strict summary uses CAUTION alert"
 
+run_sc "syft install failed (non-strict)" false syft_install_failed "exit 6: dns" skipped true success 0
+assert_contains "$SC_OUT" "::warning title=builder:sbom-missing::[builder:sbom-missing]" "syft install failure non-strict warns"
+
 run_sc "syft install failed (strict)" true syft_install_failed "exit 6: dns" skipped true success 1
 assert_contains "$SC_OUT" "Syft installation failed (exit 6: dns)" "syft install failure details reported"
 
@@ -159,26 +170,58 @@ assert_contains "$SC_OUT" "Syft scan failed (exit 1: bad image)" "syft failure r
 run_sc "syft scan failed (strict)" true syft_failed "exit 1: bad image" skipped true success 1
 assert_contains "$SC_OUT" "::error title=builder:sbom-missing::[builder:sbom-missing]" "syft failure strict errors"
 
+run_sc "unexpected empty sbom_status (strict)" true "" "" skipped true success 1
+assert_contains "$SC_OUT" "::error title=builder:sbom-missing::[builder:sbom-missing]" "empty sbom_status strict errors"
+
+run_sc "upload failed (non-strict)" false ok "" failure true success 0
+assert_contains "$SC_OUT" "::warning title=builder:sbom-upload-failed::[builder:sbom-upload-failed]" "upload failure non-strict warns"
+
 run_sc "upload failed (strict)" true ok "" failure true success 1
 assert_contains "$SC_OUT" "::error title=builder:sbom-upload-failed::[builder:sbom-upload-failed]" "upload failure strict errors"
+
+run_sc "upload skipped (non-strict)" false ok "" skipped true success 0
+assert_contains "$SC_OUT" "::warning title=builder:sbom-upload-failed::[builder:sbom-upload-failed]" "upload skipped non-strict warns"
 
 run_sc "upload skipped (strict)" true ok "" skipped true success 1
 assert_contains "$SC_OUT" "::error title=builder:sbom-upload-failed::[builder:sbom-upload-failed]" "upload skipped strict errors"
 
 run_sc "missing attestation permissions (non-strict)" false ok "" success false skipped 0
 assert_contains "$SC_OUT" "::warning title=builder:attestation-skipped::[builder:attestation-skipped]" "missing perms non-strict warns"
+assert_contains "$SC_SUMMARY" "contents: read" "missing perms summary includes contents: read"
 assert_contains "$SC_SUMMARY" "id-token: write" "missing perms summary includes id-token: write"
 assert_contains "$SC_SUMMARY" "attestations: write" "missing perms summary includes attestations: write"
 
 run_sc "missing attestation permissions (strict)" true ok "" success false skipped 1
 assert_contains "$SC_OUT" "::error title=builder:attestation-skipped::[builder:attestation-skipped]" "missing perms strict errors"
 
+run_sc "attestation failed (non-strict)" false ok "" success true failure 0
+assert_contains "$SC_OUT" "::warning title=builder:attestation-failed::[builder:attestation-failed]" "attestation failure non-strict warns"
+
 run_sc "attestation failed (strict)" true ok "" success true failure 1
 assert_contains "$SC_OUT" "::error title=builder:attestation-failed::[builder:attestation-failed]" "attestation failure strict errors"
 assert_contains "$SC_SUMMARY" "attestations: write" "attestation failure summary includes permissions block"
 
+run_sc "attestation skipped unexpectedly (non-strict)" false ok "" success true skipped 0
+assert_contains "$SC_OUT" "::warning title=builder:attestation-failed::[builder:attestation-failed]" "attestation skipped non-strict warns"
+
 run_sc "attestation skipped unexpectedly (strict)" true ok "" success true skipped 1
 assert_contains "$SC_OUT" "::error title=builder:attestation-failed::[builder:attestation-failed]" "attestation skipped strict errors"
+
+run_sc "combined sbom and attestation failure (strict)" true syft_failed "exit 1" skipped false skipped 1
+assert_contains "$SC_OUT" "[builder:sbom-missing]" "combined failure reports sbom"
+assert_contains "$SC_OUT" "[builder:attestation-skipped]" "combined failure reports attestation"
+assert_eq "$(grep -c '^### SBOM and Attestation Status$' <<< "$SC_SUMMARY")" "1" "combined failure writes one summary block"
+
+run_sc "sanitizes workflow-command and markdown injection" true syft_failed $'bad\n::error::injected%0A`tick`' skipped true success 1
+assert_eq "$(printf '%s\n' "$SC_OUT" | wc -l)" "1" "sanitized annotation stays single-line"
+assert_contains "$SC_OUT" "%250A" "percent escapes are neutralized in annotations"
+if [[ "$SC_SUMMARY" == *'`tick`'* ]]; then
+  echo "FAIL  backticks neutralized in summary"
+  failed=$((failed + 1))
+else
+  echo "ok  backticks neutralized in summary"
+  passed=$((passed + 1))
+fi
 
 echo ""
 echo "Passed: ${passed}, Failed: ${failed}"

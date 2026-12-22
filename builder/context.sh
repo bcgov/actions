@@ -180,17 +180,30 @@ refuse_reason() {
   printf '%s\n' "builder refuses pull_request_target from a fork. That event has write access to ghcr.io/${gh_repo} and this action checks out PR head, which would publish an untrusted image to the base registry. Use the same pull_request workflow instead; images publish on push to the fork. See ${BUILDER_FORK_DOCS_URL}"
 }
 
-# parse_strict VALUE
-# Normalizes optional boolean input 'strict' (default false). Fails on any other value.
-parse_strict() {
-  local v="${1,,}"
+# sanitize_annotation VALUE
+# Normalizes text for a single-line GitHub Actions workflow command value:
+# collapses CR/LF to spaces, trims edges, and escapes '%' so %0A/%0D cannot inject
+# extra commands.
+sanitize_annotation() {
+  local v="${1:-}"
+  v="${v//$'\r'/ }"
+  v="${v//$'\n'/ }"
   v="${v#"${v%%[![:space:]]*}"}"
   v="${v%"${v##*[![:space:]]}"}"
-  case "$v" in
-    '' | false) printf 'false\n' ;;
-    true) printf 'true\n' ;;
-    *) return 1 ;;
-  esac
+  v="${v//%/%25}"
+  printf '%s' "$v"
+}
+
+# sanitize_code_span VALUE
+# Normalizes text for display inside a Markdown inline code span on a single line.
+sanitize_code_span() {
+  local v="${1:-}"
+  v="${v//$'\r'/ }"
+  v="${v//$'\n'/ }"
+  v="${v//\`/\'}"
+  v="${v#"${v%%[![:space:]]*}"}"
+  v="${v%"${v##*[![:space:]]}"}"
+  printf '%s' "$v"
 }
 
 # evaluate_supply_chain STRICT SBOM_STATUS SBOM_REASON UPLOAD_OUTCOME CAN_ATTEST ATTEST_OUTCOME IMAGE SUMMARY_FILE
@@ -208,6 +221,19 @@ evaluate_supply_chain() {
   local image="${7:-}"
   local summary_file="${8:-}"
 
+  local safe_reason_ann safe_reason_md safe_image_ann safe_image_md
+  local safe_upload_ann safe_upload_md safe_sbom_ann safe_sbom_md safe_attest_ann safe_attest_md
+  safe_reason_ann="$(sanitize_annotation "$sbom_reason")"
+  safe_reason_md="$(sanitize_code_span "$sbom_reason")"
+  safe_image_ann="$(sanitize_annotation "${image:-image}")"
+  safe_image_md="$(sanitize_code_span "${image:-image}")"
+  safe_upload_ann="$(sanitize_annotation "${upload_outcome:-missing}")"
+  safe_upload_md="$(sanitize_code_span "${upload_outcome:-missing}")"
+  safe_sbom_ann="$(sanitize_annotation "${sbom_status:-missing}")"
+  safe_sbom_md="$(sanitize_code_span "${sbom_status:-missing}")"
+  safe_attest_ann="$(sanitize_annotation "${attest_outcome:-missing}")"
+  safe_attest_md="$(sanitize_code_span "${attest_outcome:-missing}")"
+
   local -a tags=()
   local -a messages=()
   local -a details=()
@@ -217,33 +243,33 @@ evaluate_supply_chain() {
     ok)
       if [ "$upload_outcome" = "failure" ]; then
         tags+=("builder:sbom-upload-failed")
-        messages+=("SBOM artifact upload failed for ${image:-image}. Check the 'Upload SBOMs' step logs.")
-        details+=("**SBOM upload failed** (CycloneDX + SPDX artifacts missing for \`${image:-image}\`): check the \`Upload SBOMs\` step logs.")
+        messages+=("SBOM artifact upload failed for ${safe_image_ann}. Check the 'Upload SBOMs' step logs.")
+        details+=("**SBOM upload failed** (CycloneDX + SPDX artifacts missing for \`${safe_image_md}\`): check the \`Upload SBOMs\` step logs.")
       elif [ "$upload_outcome" != "success" ]; then
         tags+=("builder:sbom-upload-failed")
-        messages+=("SBOM artifact upload did not succeed (outcome: ${upload_outcome:-missing}) for ${image:-image}.")
-        details+=("**SBOM upload did not run or succeed** (outcome: \`${upload_outcome:-missing}\`, CycloneDX + SPDX artifacts missing for \`${image:-image}\`).")
+        messages+=("SBOM artifact upload did not succeed (outcome: ${safe_upload_ann}) for ${safe_image_ann}.")
+        details+=("**SBOM upload did not run or succeed** (outcome: \`${safe_upload_md}\`, CycloneDX + SPDX artifacts missing for \`${safe_image_md}\`).")
       fi
       ;;
     inaccessible)
       tags+=("builder:sbom-missing")
-      messages+=("SBOM skipped: cannot access image ${image:-image}. CycloneDX and SPDX SBOMs were not generated.")
-      details+=("**SBOM missing** (CycloneDX + SPDX): image \`${image:-image}\` was not accessible via \`docker manifest inspect\`.")
+      messages+=("SBOM skipped: cannot access image ${safe_image_ann}. CycloneDX and SPDX SBOMs were not generated.")
+      details+=("**SBOM missing** (CycloneDX + SPDX): image \`${safe_image_md}\` was not accessible via \`docker manifest inspect\`.")
       ;;
     syft_install_failed)
       tags+=("builder:sbom-missing")
-      messages+=("SBOM generation failed: Syft installation failed${sbom_reason:+ (${sbom_reason})}. CycloneDX and SPDX SBOMs were not generated.")
-      details+=("**SBOM missing** (CycloneDX + SPDX): Syft installation failed${sbom_reason:+ — ${sbom_reason}}.")
+      messages+=("SBOM generation failed: Syft installation failed${safe_reason_ann:+ (${safe_reason_ann})}. CycloneDX and SPDX SBOMs were not generated.")
+      details+=("**SBOM missing** (CycloneDX + SPDX): Syft installation failed${safe_reason_md:+ (\`${safe_reason_md}\`)}.")
       ;;
     syft_failed)
       tags+=("builder:sbom-missing")
-      messages+=("SBOM generation failed: Syft scan failed${sbom_reason:+ (${sbom_reason})}. CycloneDX and SPDX SBOMs were not generated.")
-      details+=("**SBOM missing** (CycloneDX + SPDX): Syft scan failed${sbom_reason:+ — ${sbom_reason}}.")
+      messages+=("SBOM generation failed: Syft scan failed${safe_reason_ann:+ (${safe_reason_ann})}. CycloneDX and SPDX SBOMs were not generated.")
+      details+=("**SBOM missing** (CycloneDX + SPDX): Syft scan failed${safe_reason_md:+ (\`${safe_reason_md}\`)}.")
       ;;
     *)
       tags+=("builder:sbom-missing")
-      messages+=("SBOM generation did not succeed (status: ${sbom_status:-missing}) for ${image:-image}. CycloneDX and SPDX SBOMs were not generated.")
-      details+=("**SBOM missing** (CycloneDX + SPDX): unexpected generation status \`${sbom_status:-missing}\`.")
+      messages+=("SBOM generation did not succeed (status: ${safe_sbom_ann}) for ${safe_image_ann}. CycloneDX and SPDX SBOMs were not generated.")
+      details+=("**SBOM missing** (CycloneDX + SPDX): unexpected generation status \`${safe_sbom_md}\`.")
       ;;
   esac
 
@@ -259,8 +285,8 @@ evaluate_supply_chain() {
     need_perms=true
   elif [ "$attest_outcome" != "success" ]; then
     tags+=("builder:attestation-failed")
-    messages+=("Attestation did not succeed (outcome: ${attest_outcome:-missing}). Verify permissions: contents: read, packages: write, id-token: write, attestations: write.")
-    details+=("**Attestation missing** (outcome: \`${attest_outcome:-missing}\`): confirm the job grants the permissions below.")
+    messages+=("Attestation did not succeed (outcome: ${safe_attest_ann}). Verify permissions: contents: read, packages: write, id-token: write, attestations: write.")
+    details+=("**Attestation missing** (outcome: \`${safe_attest_md}\`): confirm the job grants the permissions below.")
     need_perms=true
   fi
 
