@@ -117,6 +117,69 @@ assert_eq "$(runner_matches '' ARM64 && echo yes || echo no)" "no" "empty archit
 assert_eq "$(runner_matches amd64 ARM64 && echo yes || echo no)" "no" "amd64 rejects an ARM runner"
 assert_eq "$(runner_matches arm64 X64 && echo yes || echo no)" "no" "arm64 rejects an Intel runner"
 
+assert_eq "$(parse_strict '')" "false" "parse_strict defaults empty to false"
+assert_eq "$(parse_strict 'false')" "false" "parse_strict accepts false"
+assert_eq "$(parse_strict ' TRUE ')" "true" "parse_strict accepts trimmed uppercase TRUE"
+assert_eq "$(parse_strict 'maybe' >/dev/null && echo ok || echo rejected)" "rejected" "parse_strict rejects invalid values"
+
+run_sc() {
+  # $1=name $2=strict $3=sbom_status $4=sbom_reason $5=upload $6=can_attest $7=attest $8=expected_rc
+  local summary_file rc=0 out
+  summary_file="$(mktemp)"
+  out="$(evaluate_supply_chain "$2" "$3" "$4" "$5" "$6" "$7" "ghcr.io/bcgov/app@sha256:abc" "$summary_file")" || rc=$?
+  assert_eq "$rc" "$8" "$1 (exit)"
+  SC_OUT="$out"
+  SC_SUMMARY="$(cat "$summary_file")"
+  rm -f "$summary_file"
+}
+
+run_sc "supply chain ok (non-strict)" false ok "" success true success 0
+assert_empty "$SC_OUT" "supply chain ok emits no annotation"
+assert_empty "$SC_SUMMARY" "supply chain ok writes no alert summary"
+
+run_sc "supply chain ok (strict)" true ok "" success true success 0
+assert_empty "$SC_OUT" "supply chain strict ok emits no annotation"
+
+run_sc "inaccessible image (non-strict)" false inaccessible "docker manifest inspect failed" skipped true success 0
+assert_contains "$SC_OUT" "::warning title=builder:sbom-missing::[builder:sbom-missing]" "inaccessible non-strict warns"
+assert_contains "$SC_SUMMARY" "SBOM missing" "inaccessible summary names missing SBOM"
+assert_contains "$SC_SUMMARY" 'strict: "true"' "non-strict summary mentions opt-in strict mode"
+
+run_sc "inaccessible image (strict)" true inaccessible "docker manifest inspect failed" skipped true success 1
+assert_contains "$SC_OUT" "::error title=builder:sbom-missing::[builder:sbom-missing]" "inaccessible strict errors"
+assert_contains "$SC_SUMMARY" "[!CAUTION]" "strict summary uses CAUTION alert"
+
+run_sc "syft install failed (strict)" true syft_install_failed "exit 6: dns" skipped true success 1
+assert_contains "$SC_OUT" "Syft installation failed (exit 6: dns)" "syft install failure details reported"
+
+run_sc "syft scan failed (non-strict)" false syft_failed "exit 1: bad image" skipped true success 0
+assert_contains "$SC_OUT" "::warning title=builder:sbom-missing::[builder:sbom-missing]" "syft failure non-strict warns"
+assert_contains "$SC_OUT" "Syft scan failed (exit 1: bad image)" "syft failure reason included"
+
+run_sc "syft scan failed (strict)" true syft_failed "exit 1: bad image" skipped true success 1
+assert_contains "$SC_OUT" "::error title=builder:sbom-missing::[builder:sbom-missing]" "syft failure strict errors"
+
+run_sc "upload failed (strict)" true ok "" failure true success 1
+assert_contains "$SC_OUT" "::error title=builder:sbom-upload-failed::[builder:sbom-upload-failed]" "upload failure strict errors"
+
+run_sc "upload skipped (strict)" true ok "" skipped true success 1
+assert_contains "$SC_OUT" "::error title=builder:sbom-upload-failed::[builder:sbom-upload-failed]" "upload skipped strict errors"
+
+run_sc "missing attestation permissions (non-strict)" false ok "" success false skipped 0
+assert_contains "$SC_OUT" "::warning title=builder:attestation-skipped::[builder:attestation-skipped]" "missing perms non-strict warns"
+assert_contains "$SC_SUMMARY" "id-token: write" "missing perms summary includes id-token: write"
+assert_contains "$SC_SUMMARY" "attestations: write" "missing perms summary includes attestations: write"
+
+run_sc "missing attestation permissions (strict)" true ok "" success false skipped 1
+assert_contains "$SC_OUT" "::error title=builder:attestation-skipped::[builder:attestation-skipped]" "missing perms strict errors"
+
+run_sc "attestation failed (strict)" true ok "" success true failure 1
+assert_contains "$SC_OUT" "::error title=builder:attestation-failed::[builder:attestation-failed]" "attestation failure strict errors"
+assert_contains "$SC_SUMMARY" "attestations: write" "attestation failure summary includes permissions block"
+
+run_sc "attestation skipped unexpectedly (strict)" true ok "" success true skipped 1
+assert_contains "$SC_OUT" "::error title=builder:attestation-failed::[builder:attestation-failed]" "attestation skipped strict errors"
+
 echo ""
 echo "Passed: ${passed}, Failed: ${failed}"
 [ "$failed" -eq 0 ]

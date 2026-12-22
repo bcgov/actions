@@ -179,3 +179,136 @@ refuse_reason() {
 
   printf '%s\n' "builder refuses pull_request_target from a fork. That event has write access to ghcr.io/${gh_repo} and this action checks out PR head, which would publish an untrusted image to the base registry. Use the same pull_request workflow instead; images publish on push to the fork. See ${BUILDER_FORK_DOCS_URL}"
 }
+
+# parse_strict VALUE
+# Normalizes optional boolean input 'strict' (default false). Fails on any other value.
+parse_strict() {
+  local v="${1,,}"
+  v="${v#"${v%%[![:space:]]*}"}"
+  v="${v%"${v##*[![:space:]]}"}"
+  case "$v" in
+    '' | false) printf 'false\n' ;;
+    true) printf 'true\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+# evaluate_supply_chain STRICT SBOM_STATUS SBOM_REASON UPLOAD_OUTCOME CAN_ATTEST ATTEST_OUTCOME IMAGE SUMMARY_FILE
+# Emits distinct, greppable annotations and a prominent job-summary entry when
+# SBOM generation/upload or build-provenance attestation failed or was skipped.
+# Returns 0 in default mode (strict != true), and 1 when strict=true and anything
+# is missing or failed.
+evaluate_supply_chain() {
+  local strict="${1:-false}"
+  local sbom_status="${2:-}"
+  local sbom_reason="${3:-}"
+  local upload_outcome="${4:-}"
+  local can_attest="${5:-}"
+  local attest_outcome="${6:-}"
+  local image="${7:-}"
+  local summary_file="${8:-}"
+
+  local -a tags=()
+  local -a messages=()
+  local -a details=()
+  local need_perms=false
+
+  case "$sbom_status" in
+    ok)
+      if [ "$upload_outcome" = "failure" ]; then
+        tags+=("builder:sbom-upload-failed")
+        messages+=("SBOM artifact upload failed for ${image:-image}. Check the 'Upload SBOMs' step logs.")
+        details+=("**SBOM upload failed** (CycloneDX + SPDX artifacts missing for \`${image:-image}\`): check the \`Upload SBOMs\` step logs.")
+      elif [ "$upload_outcome" != "success" ]; then
+        tags+=("builder:sbom-upload-failed")
+        messages+=("SBOM artifact upload did not succeed (outcome: ${upload_outcome:-missing}) for ${image:-image}.")
+        details+=("**SBOM upload did not run or succeed** (outcome: \`${upload_outcome:-missing}\`, CycloneDX + SPDX artifacts missing for \`${image:-image}\`).")
+      fi
+      ;;
+    inaccessible)
+      tags+=("builder:sbom-missing")
+      messages+=("SBOM skipped: cannot access image ${image:-image}. CycloneDX and SPDX SBOMs were not generated.")
+      details+=("**SBOM missing** (CycloneDX + SPDX): image \`${image:-image}\` was not accessible via \`docker manifest inspect\`.")
+      ;;
+    syft_install_failed)
+      tags+=("builder:sbom-missing")
+      messages+=("SBOM generation failed: Syft installation failed${sbom_reason:+ (${sbom_reason})}. CycloneDX and SPDX SBOMs were not generated.")
+      details+=("**SBOM missing** (CycloneDX + SPDX): Syft installation failed${sbom_reason:+ — ${sbom_reason}}.")
+      ;;
+    syft_failed)
+      tags+=("builder:sbom-missing")
+      messages+=("SBOM generation failed: Syft scan failed${sbom_reason:+ (${sbom_reason})}. CycloneDX and SPDX SBOMs were not generated.")
+      details+=("**SBOM missing** (CycloneDX + SPDX): Syft scan failed${sbom_reason:+ — ${sbom_reason}}.")
+      ;;
+    *)
+      tags+=("builder:sbom-missing")
+      messages+=("SBOM generation did not succeed (status: ${sbom_status:-missing}) for ${image:-image}. CycloneDX and SPDX SBOMs were not generated.")
+      details+=("**SBOM missing** (CycloneDX + SPDX): unexpected generation status \`${sbom_status:-missing}\`.")
+      ;;
+  esac
+
+  if [ "$can_attest" != "true" ]; then
+    tags+=("builder:attestation-skipped")
+    messages+=("Attestation skipped (missing OIDC/attestation permissions). Add permissions: contents: read, packages: write, id-token: write, attestations: write.")
+    details+=("**Attestation skipped** (build provenance missing): job lacks required permissions (\`id-token: write\` / \`attestations: write\`).")
+    need_perms=true
+  elif [ "$attest_outcome" = "failure" ]; then
+    tags+=("builder:attestation-failed")
+    messages+=("Attestation failed. Check the 'Attest' step logs and verify permissions: contents: read, packages: write, id-token: write, attestations: write.")
+    details+=("**Attestation failed** (build provenance missing): check the \`Attest\` step logs and confirm the job grants the permissions below.")
+    need_perms=true
+  elif [ "$attest_outcome" != "success" ]; then
+    tags+=("builder:attestation-failed")
+    messages+=("Attestation did not succeed (outcome: ${attest_outcome:-missing}). Verify permissions: contents: read, packages: write, id-token: write, attestations: write.")
+    details+=("**Attestation missing** (outcome: \`${attest_outcome:-missing}\`): confirm the job grants the permissions below.")
+    need_perms=true
+  fi
+
+  if [ "${#tags[@]}" -eq 0 ]; then
+    return 0
+  fi
+
+  local level="warning"
+  local alert="WARNING"
+  if [ "$strict" = "true" ]; then
+    level="error"
+    alert="CAUTION"
+  fi
+
+  local i
+  for i in "${!tags[@]}"; do
+    printf '::%s title=%s::[%s] %s\n' "$level" "${tags[$i]}" "${tags[$i]}" "${messages[$i]}"
+  done
+
+  if [ -n "$summary_file" ]; then
+    {
+      echo "### SBOM and Attestation Status"
+      echo ""
+      echo "> [!${alert}]"
+      for i in "${!details[@]}"; do
+        echo "> - ${details[$i]}"
+      done
+      if [ "$strict" != "true" ]; then
+        echo "> - This build passed because \`strict\` is \`false\` (default). Set \`strict: \"true\"\` to fail on missing SBOMs or attestations."
+      fi
+      if [ "$need_perms" = "true" ]; then
+        echo ""
+        echo "Required workflow job \`permissions:\` for build provenance attestation:"
+        echo ""
+        echo '```yaml'
+        echo 'permissions:'
+        echo '  contents: read'
+        echo '  packages: write'
+        echo '  id-token: write'
+        echo '  attestations: write'
+        echo '```'
+      fi
+      echo ""
+    } >> "$summary_file"
+  fi
+
+  if [ "$strict" = "true" ]; then
+    return 1
+  fi
+  return 0
+}
