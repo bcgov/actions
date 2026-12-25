@@ -1,5 +1,5 @@
 # ponytail: actionlint 1.7.x does not yet recognize GitHub's $/ self-repository syntax
-# (rhysd/actionlint#711) or the concurrency `queue` key (rhysd/actionlint#654).
+# (rhysd/actionlint#711) or the concurrency `queue` key (rhysd/actionlint#657, fix in #654).
 # Remove each ignore when rhysd/actionlint adds support. Bundled in this action so
 # a sparse checkout of pr-validate still loads it.
 paths:
