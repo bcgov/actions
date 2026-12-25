@@ -181,6 +181,20 @@ EOF
 lint_fixture pass "concurrency queue: max passes"
 
 cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
+name: queue-job
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: deploy
+      queue: max
+    steps:
+      - run: echo ok
+EOF
+lint_fixture pass "job-level concurrency queue: max passes"
+
+cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
 name: queue-typo
 on: push
 concurrency:

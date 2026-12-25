@@ -71,7 +71,8 @@ fi
 out="${RUNNER_TEMP:-/tmp}/pr-validate-actionlint-out"
 status=0
 # Unknown runs-on labels are ignored: a wrong label fails the job at runtime.
-# All other actionlint checks stay on. Pattern matches actionlint 1.7.12:
+# Apart from the ignores in actionlint.yaml, all other actionlint checks stay on.
+# Pattern matches actionlint 1.7.12:
 #   label "<name>" is unknown. available labels are ...
 "$bin" -config-file "$config" -ignore 'label ".+" is unknown' "${workflow_files[@]}" | tee "$out" || status=$?
 
