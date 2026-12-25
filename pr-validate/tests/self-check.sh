@@ -163,6 +163,37 @@ jobs:
 EOF
 lint_fixture pass "unknown runner labels do not fail the lint"
 
+# concurrency.queue is a documented GitHub key that actionlint 1.7.12 does not know
+# (rhysd/actionlint#654). Only that key is ignored: a misspelled key still fails.
+cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
+name: queue
+on: push
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+  queue: max
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: echo ok
+EOF
+lint_fixture pass "concurrency queue: max passes"
+
+cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
+name: queue-typo
+on: push
+concurrency:
+  group: deploy
+  queues: max
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: echo ok
+EOF
+lint_fixture fail "a misspelled concurrency key still fails"
+
 cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
 name: labels
 on: push
