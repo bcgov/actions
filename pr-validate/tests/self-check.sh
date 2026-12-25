@@ -164,7 +164,7 @@ EOF
 lint_fixture pass "unknown runner labels do not fail the lint"
 
 # concurrency.queue is a documented GitHub key that actionlint 1.7.12 does not know
-# (rhysd/actionlint#654). Only that key is ignored: a misspelled key still fails.
+# (rhysd/actionlint#657, fix in #654). Only that key is ignored: a misspelled key still fails.
 cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
 name: queue
 on: push
