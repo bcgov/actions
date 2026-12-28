@@ -218,6 +218,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     outputs:
       image: ${{ steps.arm.outputs.image }}
       digest: ${{ steps.arm.outputs.digest }}
@@ -255,6 +257,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
       pull-requests: read
     steps:
       - uses: actions/checkout@v7
