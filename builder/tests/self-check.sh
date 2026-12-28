@@ -119,11 +119,11 @@ assert_eq "$(runner_matches arm64 X64 && echo yes || echo no)" "no" "arm64 rejec
 
 SHARED_INPUTS="${SCRIPT_DIR}/../../shared/inputs.js"
 if command -v node >/dev/null 2>&1; then
-  assert_eq "$(INPUT_STRICT='' node "$SHARED_INPUTS" bool strict false)" "false" "shared strict defaults empty to false"
-  assert_eq "$(INPUT_STRICT='FALSE' node "$SHARED_INPUTS" bool strict false)" "false" "shared strict accepts FALSE"
-  assert_eq "$(INPUT_STRICT=' true ' node "$SHARED_INPUTS" bool strict false)" "true" "shared strict accepts trimmed true"
+  assert_eq "$(INPUT_STRICT='' node "$SHARED_INPUTS" bool strict true)" "true" "shared strict defaults empty to true"
+  assert_eq "$(INPUT_STRICT='FALSE' node "$SHARED_INPUTS" bool strict true)" "false" "shared strict accepts FALSE"
+  assert_eq "$(INPUT_STRICT=' true ' node "$SHARED_INPUTS" bool strict true)" "true" "shared strict accepts trimmed true"
   for bad_strict in maybe 1 yes $'true\nfalse'; do
-    assert_eq "$(INPUT_STRICT="$bad_strict" node "$SHARED_INPUTS" bool strict false >/dev/null 2>&1 && echo ok || echo rejected)" \
+    assert_eq "$(INPUT_STRICT="$bad_strict" node "$SHARED_INPUTS" bool strict true >/dev/null 2>&1 && echo ok || echo rejected)" \
       "rejected" "shared strict rejects '${bad_strict//$'\n'/\\n}'"
   done
 else
@@ -151,11 +151,13 @@ assert_empty "$SC_OUT" "supply chain strict ok emits no annotation"
 run_sc "inaccessible image (non-strict)" false inaccessible "docker manifest inspect failed" skipped true success 0
 assert_contains "$SC_OUT" "::warning title=builder:sbom-missing::[builder:sbom-missing]" "inaccessible non-strict warns"
 assert_contains "$SC_SUMMARY" "SBOM missing" "inaccessible summary names missing SBOM"
-assert_contains "$SC_SUMMARY" 'strict: "true"' "non-strict summary mentions opt-in strict mode"
+assert_contains "$SC_SUMMARY" 'strict: "true"' "non-strict summary mentions strict mode"
 
 run_sc "inaccessible image (strict)" true inaccessible "docker manifest inspect failed" skipped true success 1
 assert_contains "$SC_OUT" "::error title=builder:sbom-missing::[builder:sbom-missing]" "inaccessible strict errors"
 assert_contains "$SC_SUMMARY" "[!CAUTION]" "strict summary uses CAUTION alert"
+assert_contains "$SC_SUMMARY" "Preferred fix:" "strict summary points to preferred fix"
+assert_contains "$SC_SUMMARY" 'strict: "false"' "strict summary mentions temporary opt-out"
 
 run_sc "syft install failed (non-strict)" false syft_install_failed "exit 6: dns" skipped true success 0
 assert_contains "$SC_OUT" "::warning title=builder:sbom-missing::[builder:sbom-missing]" "syft install failure non-strict warns"
