@@ -316,6 +316,8 @@ evaluate_supply_chain() {
       done
       if [ "$strict" != "true" ]; then
         echo "> - This build passed because \`strict\` is set to \`false\`. Remove that override (or set \`strict: \"true\"\`) to fail on missing SBOMs or attestations."
+      else
+        echo "> - Preferred fix: resolve the issue above (for attestation, add the \`permissions:\` block below on both the build job and any reusable-workflow caller). As a temporary escape hatch only, set \`strict: \"false\"\` to keep this non-blocking."
       fi
       if [ "$need_perms" = "true" ]; then
         echo ""

@@ -156,6 +156,8 @@ assert_contains "$SC_SUMMARY" 'strict: "true"' "non-strict summary mentions stri
 run_sc "inaccessible image (strict)" true inaccessible "docker manifest inspect failed" skipped true success 1
 assert_contains "$SC_OUT" "::error title=builder:sbom-missing::[builder:sbom-missing]" "inaccessible strict errors"
 assert_contains "$SC_SUMMARY" "[!CAUTION]" "strict summary uses CAUTION alert"
+assert_contains "$SC_SUMMARY" "Preferred fix:" "strict summary points to preferred fix"
+assert_contains "$SC_SUMMARY" 'strict: "false"' "strict summary mentions temporary opt-out"
 
 run_sc "syft install failed (non-strict)" false syft_install_failed "exit 6: dns" skipped true success 0
 assert_contains "$SC_OUT" "::warning title=builder:sbom-missing::[builder:sbom-missing]" "syft install failure non-strict warns"
