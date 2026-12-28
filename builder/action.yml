@@ -65,12 +65,12 @@ inputs:
         ANOTHER_SECRET=another_value
   strict:
     description: |
-      If true, fail the step when SBOM generation/upload or build-provenance
-      attestation fails or is skipped (e.g. missing permissions). Default false
-      keeps existing consumers non-blocking while emitting distinct annotations
-      and step-summary entries.
+      If true (default), fail the step when SBOM generation/upload or
+      build-provenance attestation fails or is skipped (e.g. missing
+      permissions). Set to "false" to keep failures non-blocking while emitting
+      distinct annotations and step-summary entries.
     required: false
-    default: "false"
+    default: "true"
 outputs:
   digest:
     description: "Immutable digest of the image (resolved from fallback or built fresh)"
@@ -126,7 +126,7 @@ runs:
           echo "::error::architecture '${INPUT_ARCHITECTURE:-amd64}' does not match this runner (${RUNNER_ARCH}). OpenShift packages are amd64. Use architecture arm64 on ubuntu-24.04-arm to publish a separate package for Mac and Podman."
           exit 1
         fi
-        if ! strict="$(node "${SHARED_INPUTS}" bool strict false)"; then
+        if ! strict="$(node "${SHARED_INPUTS}" bool strict true)"; then
           exit 1
         fi
 

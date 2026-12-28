@@ -209,10 +209,10 @@ sanitize_code_span() {
 # evaluate_supply_chain STRICT SBOM_STATUS SBOM_REASON UPLOAD_OUTCOME CAN_ATTEST ATTEST_OUTCOME IMAGE SUMMARY_FILE
 # Emits distinct, greppable annotations and a prominent job-summary entry when
 # SBOM generation/upload or build-provenance attestation failed or was skipped.
-# Returns 0 in default mode (strict != true), and 1 when strict=true and anything
-# is missing or failed.
+# Returns 0 when strict != true, and 1 when strict=true and anything
+# is missing or failed. Default is strict=true.
 evaluate_supply_chain() {
-  local strict="${1:-false}"
+  local strict="${1:-true}"
   local sbom_status="${2:-}"
   local sbom_reason="${3:-}"
   local upload_outcome="${4:-}"
@@ -315,7 +315,7 @@ evaluate_supply_chain() {
         echo "> - ${details[$i]}"
       done
       if [ "$strict" != "true" ]; then
-        echo "> - This build passed because \`strict\` is \`false\` (default). Set \`strict: \"true\"\` to fail on missing SBOMs or attestations."
+        echo "> - This build passed because \`strict\` is set to \`false\`. Remove that override (or set \`strict: \"true\"\`) to fail on missing SBOMs or attestations."
       fi
       if [ "$need_perms" = "true" ]; then
         echo ""
