@@ -98,7 +98,6 @@ jobs:
               - '.github/workflows/test.yml'
               - '.tool-versions'
               - 'package.json'
-              - 'tsconfig.base.json'
               - 'eslint.config.mjs'
               - '.prettierrc.json'
               - '.prettierignore'
