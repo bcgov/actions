@@ -1,0 +1,4 @@
+# The checks of actionlint, kept current by jdx/arbitre (a maintained actionlint fork).
+# `default` would add security and policy rules (unpinned-uses, missing-permissions, ...)
+# that adopters never opted into. Bundled in this action so a sparse checkout still loads it.
+profile: correctness

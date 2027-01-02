@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fail list inputs passed to bcgov/actions* in a format parseList rejects.
-// actionlint cannot check input formats, and some of these fail silently at
+// The workflow linter cannot check input formats, and some of these fail silently at
 // runtime (triggers in a format diff-triggers cannot read skip pr-close and
 // path filters). Line-based: reads each `with:` block whose sibling `uses:`
 // (before or after it) points at bcgov/actions or bcgov/actions-openshift.

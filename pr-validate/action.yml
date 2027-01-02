@@ -81,7 +81,7 @@ runs:
     - name: Lint workflows
       shell: bash
       env:
-        ACTIONLINT_CONFIG: ${{ github.action_path }}/actionlint.yaml
+        LINT_CONFIG: ${{ github.action_path }}/arbitre.yaml
         LINT_MODE: ${{ inputs.lint }}
       run: bash "${{ github.action_path }}/lint-workflows.sh"
 

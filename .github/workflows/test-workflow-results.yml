@@ -103,7 +103,7 @@ jobs:
       - uses: $/workflow-results/tests/fixture
         with:
           message: Fixture error in a job that concludes success
-          not_an_input: x
+          not_an_input: x # arbitre ignore=unknown-action-input
 
   check-dirty:
     name: Check Dirty Run

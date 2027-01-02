@@ -623,14 +623,18 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Assert Outputs
+        env:
+          # Filter outputs are named at runtime, so the workflow linter cannot know them.
+          DYNAMIC_MATCHED: ${{ steps.dynamic_filters.outputs['diff-triggers'] }} # arbitre ignore=undefined-property
+          DYNAMIC_UNMATCHED: ${{ steps.dynamic_filters.outputs['non-existent'] }} # arbitre ignore=undefined-property
         run: |
           echo "Match: ${{ steps.match.outputs.triggered }} (expected: true)"
           echo "No-Match: ${{ steps.no_match.outputs.triggered }} (expected: false)"
           echo "Omitted: ${{ steps.omitted.outputs.triggered }} (expected: true)"
           echo "Custom Ref: ${{ steps.custom_ref.outputs.triggered }} (expected: true)"
           echo "Formats: ${{ steps.formats.outputs.triggered }} (expected: true)"
-          echo "Dynamic matched: ${{ steps.dynamic_filters.outputs['diff-triggers'] }} (expected: true)"
-          echo "Dynamic unmatched: ${{ steps.dynamic_filters.outputs['non-existent'] }} (expected: false)"
+          echo "Dynamic matched: $DYNAMIC_MATCHED (expected: true)"
+          echo "Dynamic unmatched: $DYNAMIC_UNMATCHED (expected: false)"
           echo "Dynamic changes: ${{ steps.dynamic_filters.outputs.changes }}"
 
           if [[ "${{ steps.match.outputs.triggered }}" != "true" ]] || \
@@ -638,8 +642,8 @@ jobs:
              [[ "${{ steps.omitted.outputs.triggered }}" != "true" ]] || \
              [[ "${{ steps.custom_ref.outputs.triggered }}" != "true" ]] || \
              [[ "${{ steps.formats.outputs.triggered }}" != "true" ]] || \
-             [[ "${{ steps.dynamic_filters.outputs['diff-triggers'] }}" != "true" ]] || \
-             [[ "${{ steps.dynamic_filters.outputs['non-existent'] }}" != "false" ]] || \
+             [[ "$DYNAMIC_MATCHED" != "true" ]] || \
+             [[ "$DYNAMIC_UNMATCHED" != "false" ]] || \
              [[ '${{ steps.dynamic_filters.outputs.changes }}' != '["diff-triggers"]' ]]; then
             echo "Error: Diff-triggers output assertion failed."
             exit 1
@@ -1091,8 +1095,8 @@ jobs:
             echo "::error::pr-validate accepted a workflow with an invalid expression"
             exit 1
           fi
-          if ! grep -q 'evnet' "$RUNNER_TEMP/pr-validate-actionlint-out"; then
-            echo "::error::actionlint did not report the invalid expression"
+          if ! grep -q 'evnet' "$RUNNER_TEMP/pr-validate-lint-out"; then
+            echo "::error::the workflow linter did not report the invalid expression"
             exit 1
           fi
           if ! grep -q 'github.evnet' .github/workflows/broken.yml; then
@@ -1882,8 +1886,8 @@ jobs:
           package: builder-selftest
           file: builder/tests/Dockerfile
           context: builder/tests
-          build_file: builder/tests/Dockerfile
-          build_context: builder/tests
+          build_file: builder/tests/Dockerfile # arbitre ignore=unknown-action-input
+          build_context: builder/tests # arbitre ignore=unknown-action-input
           tags: ${{ github.event.number }}-unknown-input
 
       - name: Image tracker with undeclared package (node)
@@ -1892,7 +1896,7 @@ jobs:
         uses: $/image-tracker
         with:
           packages: builder-selftest
-          package: builder-selftest
+          package: builder-selftest # arbitre ignore=unknown-action-input
 
       - name: Scan URL with unknown key (composite)
         id: scan
@@ -1900,7 +1904,7 @@ jobs:
         uses: $/scan-url
         with:
           url: https://example.com
-          not_an_input: x
+          not_an_input: x # arbitre ignore=unknown-action-input
 
       - name: Require failures
         env:
