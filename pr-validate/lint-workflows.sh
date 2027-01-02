@@ -72,7 +72,7 @@ out="${RUNNER_TEMP:-/tmp}/pr-validate-lint-out"
 status=0
 # Unknown runs-on labels are ignored: a wrong label fails the job at runtime.
 # Apart from that rule, every rule of the correctness profile stays on.
-"$bin" --no-hints --config-file "$config" --ignore unknown-runner-label "${workflow_files[@]}" | tee "$out" || status=$?
+"$bin" --config-file "$config" --ignore unknown-runner-label "${workflow_files[@]}" | tee "$out" || status=$?
 
 # Shared list inputs (triggers, packages, tags, keep_digests) take one item per
 # line or a single value. The linter cannot check input formats, so flag other

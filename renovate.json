@@ -16,5 +16,14 @@
       "depNameTemplate": "jdx/arbitre",
       "datasourceTemplate": "github-release-attachments"
     }
+  ],
+  "packageRules": [
+    {
+      "description": "A new arbitre release can add rules that fail downstream repos, so a person merges it",
+      "matchPackageNames": [
+        "jdx/arbitre"
+      ],
+      "automerge": false
+    }
   ]
 }

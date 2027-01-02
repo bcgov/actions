@@ -235,9 +235,20 @@ jobs:
     runs-on: ubuntu-26.04
     cache-mod: read
     steps:
+      - run: echo ok
+EOF
+lint_fixture fail "a misspelled job key still fails"
+
+cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
+name: gh-aw-typo
+on: push
+jobs:
+  agent:
+    runs-on: ubuntu-26.04
+    steps:
       - run: echo "${{ job.workflow_rev }}"
 EOF
-lint_fixture fail "a misspelled job key or job property still fails"
+lint_fixture fail "a misspelled job property still fails"
 
 cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
 name: labels
