@@ -5,8 +5,8 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 version="${ARBITRE_VERSION:-v3.3.0}"
-# SHA-256 of arbitre_3.3.0_linux_amd64.tar.gz from arbitre_3.3.0_checksums.txt.
-# Bump this with the version. The tag can move; the asset checksum cannot.
+# SHA-256 of that release's linux_amd64 tarball, from its checksums.txt. Renovate bumps
+# both lines together (renovate.json). The tag can move; the asset checksum cannot.
 expected_sha256="56bae65c472f5ab3ce72501dbd3d8fa335a78d7f2148f01c1de57de71f437c76"
 config="${LINT_CONFIG:?LINT_CONFIG is required}"
 lint_mode="${LINT_MODE:-strict}"
