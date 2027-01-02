@@ -25,17 +25,17 @@ assert_contains "$msg" "README.md#fork-pull-requests" "warning links to fork doc
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="$(cd "$root/.." && pwd)"
 lint="$root/lint-workflows.sh"
-config="$root/actionlint.yaml"
+config="$root/arbitre.yaml"
 
 set +e
-ACTIONLINT_VERSION=v0.0.0-missing ACTIONLINT_CONFIG="$config" bash "$lint" >/tmp/pr-validate-missing-bin.txt 2>&1
+ARBITRE_VERSION=v0.0.0-missing LINT_CONFIG="$config" bash "$lint" >/tmp/pr-validate-missing-bin.txt 2>&1
 status=$?
 set -e
-if [[ "$status" -ne 0 ]] && grep -q "actionlint download failed" /tmp/pr-validate-missing-bin.txt; then
-  echo "ok  missing actionlint binary fails the step"
+if [[ "$status" -ne 0 ]] && grep -q "arbitre download failed" /tmp/pr-validate-missing-bin.txt; then
+  echo "ok  missing arbitre binary fails the step"
   passed=$((passed + 1))
 else
-  echo "FAIL  missing actionlint binary fails the step"
+  echo "FAIL  missing arbitre binary fails the step"
   failed=$((failed + 1))
 fi
 
@@ -52,7 +52,7 @@ jobs:
 EOF
 
 set +e
-ACTIONLINT_CONFIG="$config" ACTIONLINT_WORKSPACE="$fixture" bash "$lint" >/tmp/pr-validate-dollar.txt 2>&1
+LINT_CONFIG="$config" LINT_WORKSPACE="$fixture" bash "$lint" >/tmp/pr-validate-dollar.txt 2>&1
 status=$?
 set -e
 if [[ "$status" -eq 0 ]]; then
@@ -75,7 +75,7 @@ jobs:
 EOF
 
 set +e
-ACTIONLINT_CONFIG="$config" ACTIONLINT_WORKSPACE="$fixture" bash "$lint" >/tmp/pr-validate-syntax.txt 2>&1
+LINT_CONFIG="$config" LINT_WORKSPACE="$fixture" bash "$lint" >/tmp/pr-validate-syntax.txt 2>&1
 status=$?
 set -e
 if [[ "$status" -ne 0 ]] && grep -q "evnet" /tmp/pr-validate-syntax.txt; then
@@ -89,7 +89,7 @@ fi
 
 mv "$fixture/.github/workflows/ok.yml" "$fixture/.github/workflows/.hidden.yml"
 set +e
-ACTIONLINT_CONFIG="$config" ACTIONLINT_WORKSPACE="$fixture" bash "$lint" >/tmp/pr-validate-hidden.txt 2>&1
+LINT_CONFIG="$config" LINT_WORKSPACE="$fixture" bash "$lint" >/tmp/pr-validate-hidden.txt 2>&1
 status=$?
 set -e
 if [[ "$status" -ne 0 ]] && grep -q "evnet" /tmp/pr-validate-hidden.txt; then
@@ -103,7 +103,7 @@ fi
 rm "$fixture/.github/workflows/.hidden.yml"
 
 set +e
-ACTIONLINT_CONFIG="$config" ACTIONLINT_WORKSPACE="$repo" bash "$lint" >/tmp/pr-validate-repo.txt 2>&1
+LINT_CONFIG="$config" LINT_WORKSPACE="$repo" bash "$lint" >/tmp/pr-validate-repo.txt 2>&1
 status=$?
 set -e
 if [[ "$status" -eq 0 ]]; then
@@ -115,11 +115,11 @@ else
   failed=$((failed + 1))
 fi
 
-# Unknown runs-on labels are not checked. Other actionlint errors still fail.
+# Unknown runs-on labels are not checked. Other lint errors still fail.
 lint_fixture() { # expected-status label
   local expected="$1" label="$2" status
   set +e
-  ACTIONLINT_CONFIG="$config" ACTIONLINT_WORKSPACE="$fixture" RUNNER_TEMP="$fixture" bash "$lint" >/tmp/pr-validate-labels.txt 2>&1
+  LINT_CONFIG="$config" LINT_WORKSPACE="$fixture" RUNNER_TEMP="$fixture" bash "$lint" >/tmp/pr-validate-labels.txt 2>&1
   status=$?
   set -e
   if { [[ "$expected" == pass ]] && [[ "$status" -eq 0 ]]; } ||
@@ -163,8 +163,9 @@ jobs:
 EOF
 lint_fixture pass "unknown runner labels do not fail the lint"
 
-# concurrency.queue is a documented GitHub key that actionlint 1.7.12 does not know
-# (rhysd/actionlint#657, fix in #654). Only that key is ignored: a misspelled key still fails.
+# GitHub syntax that rhysd/actionlint 1.7.12 rejected, so the old linter needed ignores:
+# concurrency.queue, the $/ reusable workflow call and the gh aw job keys below.
+# No ignores now, so a misspelled key still fails.
 cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
 name: queue
 on: push
@@ -208,6 +209,47 @@ jobs:
 EOF
 lint_fixture fail "a misspelled concurrency key still fails"
 
+# Written by gh aw v1.4.8 (MinionTech/vexilon): job.workflow_ref, job.workflow_sha, cache-mode.
+cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
+name: gh-aw
+on: push
+jobs:
+  agent:
+    runs-on: ubuntu-26.04
+    cache-mode: read
+    steps:
+      - env:
+          WORKFLOW_REF: ${{ job.workflow_ref }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: echo "$WORKFLOW_REF $WORKFLOW_SHA"
+  call:
+    uses: $/.github/workflows/reusable.yml
+EOF
+lint_fixture pass "gh aw job keys and a \$/ reusable workflow call pass"
+
+cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
+name: gh-aw-typo
+on: push
+jobs:
+  agent:
+    runs-on: ubuntu-26.04
+    cache-mod: read
+    steps:
+      - run: echo ok
+EOF
+lint_fixture fail "a misspelled job key still fails"
+
+cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
+name: gh-aw-typo
+on: push
+jobs:
+  agent:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: echo "${{ job.workflow_rev }}"
+EOF
+lint_fixture fail "a misspelled job property still fails"
+
 cat > "$fixture/.github/workflows/ok.yml" <<'EOF'
 name: labels
 on: push
@@ -218,7 +260,7 @@ jobs:
       - run: echo ${{ github.evnet }}
 EOF
 set +e
-ACTIONLINT_CONFIG="$config" ACTIONLINT_WORKSPACE="$fixture" RUNNER_TEMP="$fixture" bash "$lint" >/tmp/pr-validate-labels.txt 2>&1
+LINT_CONFIG="$config" LINT_WORKSPACE="$fixture" RUNNER_TEMP="$fixture" bash "$lint" >/tmp/pr-validate-labels.txt 2>&1
 status=$?
 set -e
 if [[ "$status" -ne 0 ]] && grep -q "evnet" /tmp/pr-validate-labels.txt && ! grep -q "is unknown" /tmp/pr-validate-labels.txt; then
@@ -235,7 +277,7 @@ list_fail() { # label input-line(s)
   local label="$1" body="$2" status
   printf 'name: lists\non: push\njobs:\n  build:\n    runs-on: ubuntu-26.04\n    steps:\n      - uses: bcgov/actions/image-tracker@v0.11.0\n        with:\n%s\n' "$body" > "$fixture/.github/workflows/ok.yml"
   set +e
-  ACTIONLINT_CONFIG="$config" ACTIONLINT_WORKSPACE="$fixture" RUNNER_TEMP="$fixture" bash "$lint" >/tmp/pr-validate-lists.txt 2>&1
+  LINT_CONFIG="$config" LINT_WORKSPACE="$fixture" RUNNER_TEMP="$fixture" bash "$lint" >/tmp/pr-validate-lists.txt 2>&1
   status=$?
   set -e
   if [[ "$status" -ne 0 ]] && grep -q 'list format' /tmp/pr-validate-lists.txt; then
@@ -279,7 +321,7 @@ jobs:
             b.example.com
 EOF
 set +e
-ACTIONLINT_CONFIG="$config" ACTIONLINT_WORKSPACE="$fixture" RUNNER_TEMP="$fixture" bash "$lint" >/tmp/pr-validate-lists.txt 2>&1
+LINT_CONFIG="$config" LINT_WORKSPACE="$fixture" RUNNER_TEMP="$fixture" bash "$lint" >/tmp/pr-validate-lists.txt 2>&1
 status=$?
 set -e
 if [[ "$status" -eq 0 ]]; then
@@ -304,7 +346,7 @@ jobs:
     uses: bcgov/actions-openshift/.github/workflows/.pr-close.yml@v0.6.0
 EOF
 set +e
-ACTIONLINT_CONFIG="$config" ACTIONLINT_WORKSPACE="$fixture" RUNNER_TEMP="$fixture" bash "$lint" >/tmp/pr-validate-lists.txt 2>&1
+LINT_CONFIG="$config" LINT_WORKSPACE="$fixture" RUNNER_TEMP="$fixture" bash "$lint" >/tmp/pr-validate-lists.txt 2>&1
 status=$?
 set -e
 if [[ "$status" -ne 0 ]] && grep -q 'packages: list format' /tmp/pr-validate-lists.txt; then

@@ -30,7 +30,7 @@ Public repositories can read their own jobs and annotations without these, so th
 
 ## Annotation check
 
-A job can conclude `success` and still hide a problem: an action given an input it doesn't declare only gets a warning (`Unexpected input(s) 'x', valid inputs are [...]`), and a step can log `::error::` and exit 0. [`input-enforcer`](../input-enforcer/) only covers `bcgov/actions`, and actionlint lags new action majors, so these slip through.
+A job can conclude `success` and still hide a problem: an action given an input it doesn't declare only gets a warning (`Unexpected input(s) 'x', valid inputs are [...]`), and a step can log `::error::` and exit 0. [`input-enforcer`](../input-enforcer/) only covers `bcgov/actions`, and workflow linters lag new action majors, so these slip through.
 
 The gate lists this run's latest jobs, reads the annotations of every completed job that concluded `success`, and fails when it finds:
 

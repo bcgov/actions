@@ -2,5 +2,28 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>bcgov/renovate-config#2026.12.22"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Bump the arbitre version and tarball checksum that pr-validate pins",
+      "managerFilePatterns": [
+        "/^pr-validate/lint-workflows\\.sh$/"
+      ],
+      "matchStrings": [
+        "ARBITRE_VERSION:-(?<currentValue>v[0-9.]+)\\}\"[\\s\\S]*?expected_sha256=\"(?<currentDigest>[a-f0-9]{64})\""
+      ],
+      "depNameTemplate": "jdx/arbitre",
+      "datasourceTemplate": "github-release-attachments"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "A new arbitre release can add rules that fail downstream repos, so a person merges it",
+      "matchPackageNames": [
+        "jdx/arbitre"
+      ],
+      "automerge": false
+    }
   ]
 }
